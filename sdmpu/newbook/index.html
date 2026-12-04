@@ -334,7 +334,7 @@ table.bt img{width:42px;border-radius:4px}
 <!-- 5: old book -->
 <div id="p5" class="box" style="display:none">
   <h2>Old book / ISBN &nbsp;<small>&#x0CB9;&#x0CB3;&#x0CC6;&#x0CAF; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95;</small></h2>
-  <p class="lead">Type the Acc No of a book already in the register (for example P-5247). Correct any detail, add a cover photo, or type / scan the ISBN to fill the details. Acc No, Barcode and the status columns are never changed here. Every change is kept in the sheet <b>BOOK_EDIT_LOG</b> (old and new value).</p>
+  <p class="lead">Type the Acc No of a book already in the register (for example P-5247). Correct any detail, add a cover photo, or type / scan the ISBN to fill the details. Acc No and Barcode are never changed. The Koha fields box (FINAL_BOOKS) under the book has all Koha fields and the status dropdowns. Every change is kept in the sheet <b>BOOK_EDIT_LOG</b> (old and new value).</p>
   <div class="row" style="align-items:flex-end">
     <div style="max-width:240px"><label>Acc No</label><input id="eb_id" autocomplete="off" onkeydown="if(event.key==='Enter')ebOpen()"></div>
     <div style="flex:0 0 auto;min-width:0"><button class="g" onclick="ebOpen()">Open book</button></div>
@@ -1643,4 +1643,104 @@ tab = function (n) {
   OF_TIMER = setInterval(function () { try { var h = fr.contentDocument.documentElement.scrollHeight; if (h && Math.abs(h - fr.offsetHeight) > 4) fr.style.height = h + 'px'; } catch (e) {} }, 500);
   window.scrollTo(0, 0);
 };
-</script></body></html>
+</script><!-- ===== FINAL_BOOKS Koha fields inside "4 Old book / ISBN" (Edit book), 4 Dec 2026 ===== -->
+<style>
+.fbk{margin-top:12px;border:2px solid #1f4e79;border-radius:10px;background:#f5f9ff;padding:10px 12px}
+.fbk h3{margin:0 0 4px;color:#1f4e79;font-size:17px}
+.fbk h4{margin:12px 0 4px;color:#1f4e79;font-size:14px;border-bottom:1px solid #c9daf8}
+.fbk .st{border:2px solid #cc0000;background:#fff5f5;border-radius:8px;padding:6px 10px;margin-top:10px}
+.fbk .st h4{color:#990000;border-color:#f4cccc}
+.fbk select.fbd{font-weight:bold}
+.fbk select.fbd.on{background:#cc0000;color:#fff}
+.fbk select.fbd option{background:#fff;color:#000}
+.fbk .ks{font-size:14px;padding:6px 8px;background:#fff;border:1px solid #c9daf8;border-radius:6px;display:inline-block;margin:4px 0}
+.fbk input.chg,.fbk textarea.chg,.fbk select.fbd.chg:not(.on){background:#fff2cc}
+.fbk select.fbd.chg{outline:3px solid #f1c232}
+</style>
+<script>
+(function () {
+  var FBK = { id: '', orig: {}, defs: [], lists: {}, flash: '' };
+  var GROUPS = [
+    ['Book / &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95;', ['020$a', '040$c', '041$a', '082$a', '082$0', '100$a', '245$a', '245$b', '245$c', '250$a']],
+    ['Publication / &#x0CAA;&#x0CCD;&#x0CB0;&#x0C95;&#x0CBE;&#x0CB6;&#x0CA8;', ['260$a', '260$b', '260$c', '264$a', '264$b', '264$c']],
+    ['Pages, notes, subject / &#x0CAA;&#x0CC1;&#x0C9F;, &#x0C9F;&#x0CBF;&#x0CAA;&#x0CCD;&#x0CAA;&#x0CA3;&#x0CBF;, &#x0CB5;&#x0CBF;&#x0CB7;&#x0CAF;', ['300$a', '300$b', '300$c', '650$a', '700$a', '500$a', '505$a']],
+    ['Item (copy) / &#x0CAA;&#x0CCD;&#x0CB0;&#x0CA4;&#x0CBF;', ['942$c', '952$y', '952$8', '952$a', '952$b', '952$c', '952$d', '952$e', '952$g', '952$v', '952$o']]
+  ];
+  var STATUS = ['952$0', '952$1', '952$4', '952$5', '952$7', '952$x', '952$z'];
+
+  function fbCall(req) {
+    if (!PIN) return Promise.reject(new Error('Enter the PIN and press Connect.'));
+    req.pin = PIN;
+    return fetch(API, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: 'fbApi', args: [req] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.ok) return j.result; throw new Error((j && j.error) || 'Server error'); })
+      .catch(function (e) { throw new Error(/Not allowed: fbApi/.test(e.message) ? 'FinalBooks.gs is not in the admin project yet, or the New version was not deployed.' : e.message); });
+  }
+  function defOf(code) { for (var i = 0; i < FBK.defs.length; i++) if (FBK.defs[i][0] === code) return FBK.defs[i]; return [code, code, 't']; }
+  function fid(code) { return 'fbk_' + code.replace('$', '_'); }
+  function field(code, wide) {
+    var d = defOf(code), v = FBK.orig[code] || '', h = '<div style="flex:' + (wide ? 3 : 1) + ';min-width:' + (wide ? 260 : 170) + 'px"><label>' + esc(d[1]) + '</label>';
+    if (d[2] === 'd') {
+      var list = FBK.lists[code] || [];
+      h += '<select class="fbd" id="' + fid(code) + '" onchange="fbkMark(this)">' + (v === '' || list.indexOf(v) < 0 ? '<option value="">-- choose / &#x0C86;&#x0CAF;&#x0CCD;&#x0C95;&#x0CC6; --</option>' : '') +
+        list.map(function (o) { return '<option' + (o === v ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+    } else if (d[2] === 'l') {
+      h += '<textarea id="' + fid(code) + '" rows="2" oninput="fbkMark(this)">' + esc(v) + '</textarea>';
+    } else {
+      h += '<input id="' + fid(code) + '" value="' + esc(v) + '" oninput="fbkMark(this)">';
+    }
+    return h + '</div>';
+  }
+  window.fbkMark = function (el) {
+    var code = el.id.replace('fbk_', '').replace('_', '$');
+    el.classList.toggle('chg', el.value !== (FBK.orig[code] || ''));
+    if (el.tagName === 'SELECT') el.classList.toggle('on', !!el.value && el.value.charAt(0) !== '0');
+  };
+  function render(b) {
+    FBK.id = b.id; FBK.orig = b.fields; FBK.defs = b.defs; FBK.lists = b.lists;
+    var h = '<h3>Final book collection - Koha fields (FINAL_BOOKS) / &#x0C85;&#x0C82;&#x0CA4;&#x0CBF;&#x0CAE; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95; &#x0CB8;&#x0C82;&#x0C97;&#x0CCD;&#x0CB0;&#x0CB9;</h3>' +
+      '<div class="ks">Acc No <b>' + esc(b.id) + '</b> &middot; Koha Item Status: <b>' + esc(b.fields.status || '') + '</b>' + (b.fields.upd ? ' &middot; last change ' + esc(b.fields.upd) : '') + '</div>' +
+      '<p style="font-size:13px;margin:4px 0">Changed boxes turn yellow. Save writes FINAL_BOOKS, your register cell (same heading) and KOHA_MARC. Dropdowns allow only the given choices.</p>';
+    GROUPS.forEach(function (g) {
+      h += '<h4>' + g[0] + '</h4><div class="row">' + g[1].map(function (c) { return field(c, /^(245\$a|500\$a|505\$a|650\$a|100\$a|260\$b|264\$b)$/.test(c)); }).join('') + '</div>';
+    });
+    h += '<div class="st"><h4>Status / &#x0CB8;&#x0CCD;&#x0CA5;&#x0CBF;&#x0CA4;&#x0CBF; (952$0, 952$1, 952$4, 952$5, 952$7) and remarks</h4><div class="row">' +
+      STATUS.map(function (c) { return field(c, c === '952$x' || c === '952$z'); }).join('') + '</div></div>' +
+      '<p style="margin-top:10px"><button class="g" onclick="fbkSave()">Save Koha fields / &#x0C89;&#x0CB3;&#x0CBF;&#x0CB8;&#x0CBF;</button> <span id="fbk_msg">' + FBK.flash + '</span></p>';
+    FBK.flash = '';
+    var box = document.getElementById('fbk_box'); if (box) box.innerHTML = h;
+    STATUS.forEach(function (c) { var el = document.getElementById(fid(c)); if (el && el.tagName === 'SELECT') window.fbkMark(el); });
+  }
+  window.fbkLoad = function (id) {
+    var form = document.getElementById('eb_form'); if (!form || !id) return;
+    var box = document.getElementById('fbk_box');
+    if (!box) { box = document.createElement('div'); box.id = 'fbk_box'; box.className = 'fbk'; form.appendChild(box); }
+    box.innerHTML = '<i>Loading Koha fields (FINAL_BOOKS)...</i>';
+    fbCall({ action: 'get', id: id }).then(render).catch(function (e) { box.innerHTML = '<div class="msg er">Koha fields: ' + esc(e.message) + '</div>'; });
+  };
+  window.fbkSave = function () {
+    var ch = {}, n = 0;
+    Object.keys(FBK.orig).forEach(function (code) {
+      var el = document.getElementById(fid(code)); if (!el) return;
+      if (el.value !== (FBK.orig[code] || '')) { ch[code] = el.value; n++; }
+    });
+    var m = document.getElementById('fbk_msg');
+    if (!n) { m.innerHTML = 'Nothing changed.'; return; }
+    if (ch['952$1'] === '' && FBK.orig['952$1']) { m.innerHTML = '<span style="color:#c00">Choose a 952$1 Lost status.</span>'; return; }
+    m.innerHTML = 'Saving ' + n + ' change(s)...';
+    var by = ''; try { by = document.getElementById('enteredBy').value.trim(); } catch (e) {}
+    fbCall({ action: 'save', id: FBK.id, changes: ch, by: by }).then(function (r) {
+      FBK.flash = '<span style="color:#137333">&#10003; Saved: ' + esc((r.changed || []).join(', ')) + (r.register && r.register.length ? ' (register too: ' + esc(r.register.join(', ')) + ')' : '') + '</span>';
+      if (typeof ebOpen === 'function' && document.getElementById('eb_id')) { document.getElementById('eb_id').value = FBK.id; ebOpen(); }
+      else render(r.book);
+    }).catch(function (e) { m.innerHTML = '<span style="color:#c00">&#10007; ' + esc(e.message) + '</span>'; });
+  };
+  // every time a book opens in "4 Old book / ISBN", the Koha box comes under it
+  if (typeof ebShow === 'function') {
+    var oShow = ebShow;
+    ebShow = function (b) { oShow(b); try { window.fbkLoad(b.id); } catch (e) {} };
+  }
+})();
+</script>
+<!-- ===== end FINAL_BOOKS ===== -->
+</body></html>
