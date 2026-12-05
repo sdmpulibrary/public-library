@@ -121,7 +121,7 @@ table.bt img{width:42px;border-radius:4px}
 #moreTabs{display:none}
 @media (max-width:600px){.row>*{min-width:100%}}
 </style>
-<header><h1>New Book Desk</h1><small>&#x0CB9;&#x0CCA;&#x0CB8; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95; &#x0CA8;&#x0CCB;&#x0C82;&#x0CA6;&#x0CA3;&#x0CBF; &middot; S.D.M. P.U. College, Honavar &middot; version 5-Dec (One Book)</small></header>
+<header><h1>New Book Desk</h1><small>&#x0CB9;&#x0CCA;&#x0CB8; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95; &#x0CA8;&#x0CCB;&#x0C82;&#x0CA6;&#x0CA3;&#x0CBF; &middot; S.D.M. P.U. College, Honavar &middot; version 5-Dec (Views + Bulk)</small></header>
 <div class="trial" id="bar">
   <div class="row" style="align-items:flex-end">
     <div style="max-width:170px"><label>Desk PIN</label><input id="pin" type="password" autocomplete="off" placeholder="PIN"></div>
@@ -2000,5 +2000,301 @@ tab = function (n) {
 })();
 </script>
 <!-- ===== end One Book screen ===== -->
+
+<!-- ===== Views (choice of columns) + Bulk upload, Phase C, 5 Dec 2026 ===== -->
+<style>
+.fbv-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 12px;max-height:520px;overflow:auto;border:1px solid #d5dbea;border-radius:8px;padding:8px;background:#fff}
+.fbv-col{display:flex;gap:6px;align-items:center;font-size:13px;padding:3px 4px;border-radius:6px}
+.fbv-col.on{background:#e5f4e4}
+.fbv-col input[type=checkbox]{width:auto}
+.fbv-col .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fbv-col input.as{width:120px;padding:4px;font-size:12px}
+.fbv-col button{padding:2px 7px;font-size:12px;background:#7a869f}
+.fbv-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:6px 0}
+.fbv-row>div{flex:1;min-width:160px}
+.fbv-note{font-size:13px;background:#fff4d6;border-radius:8px;padding:6px 10px;margin:6px 0}
+.fbu-t{border-collapse:collapse;width:100%;font-size:12px;background:#fff}
+.fbu-t th,.fbu-t td{border:1px solid #d5dbea;padding:4px 6px;text-align:left;vertical-align:top}
+.fbu-t th{background:#e8efff;color:#14306b}
+.fbu-t .new{background:#e5f4e4}.fbu-t .error{background:#ffdede}.fbu-t .same{color:#888}
+.fbu-t del{color:#b3261e}.fbu-t ins{color:#1b7a3a;text-decoration:none;font-weight:bold}
+</style>
+<script>
+(function () {
+  function $i(id) { return document.getElementById(id); }
+  function e(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function by() { try { return $i('enteredBy').value.trim(); } catch (x) { return ''; } }
+  function call(req) {
+    if (!PIN) return Promise.reject(new Error('Type the PIN and press Connect at the top first.'));
+    req.pin = PIN;
+    return fetch(API, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: 'fbApi', args: [req] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.ok) return j.result; throw new Error((j && j.error) || 'Server error'); })
+      .catch(function (x) { throw new Error(/Not allowed: fbApi|Unknown action/.test(x.message) ? 'FinalBooksTools.gs is not in the admin project yet, or the New version was not deployed.' : x.message); });
+  }
+  var libs = {};
+  function lib(url, test) {
+    if (test()) return Promise.resolve();
+    if (libs[url]) return libs[url];
+    return (libs[url] = new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = function () { bad(new Error('Could not load ' + url + ' (internet?)')); }; document.head.appendChild(s); }));
+  }
+  function xlsx() { return lib('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', function () { return !!window.XLSX; }); }
+  function jsb() { return lib('https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js', function () { return !!window.JsBarcode; }); }
+
+  var tabs = $i('tabs'), after = $i('t9') || $i('t0'); if (!tabs || !after || $i('t10')) return;
+  function addTab(n, html, panel) {
+    var b = document.createElement('button'); b.id = 't' + n; b.className = 'y'; b.innerHTML = html; b.onclick = function () { tab(n); };
+    after.parentNode.insertBefore(b, after.nextSibling); after = b;
+    var p = document.createElement('div'); p.id = 'p' + n; p.className = 'box'; p.style.display = 'none'; p.innerHTML = panel;
+    var p8 = $i('p9') || $i('p8'); p8.parentNode.insertBefore(p, p8.nextSibling);
+    return p;
+  }
+  var pV = addTab(10, '&#9638; Views / &#x0C95;&#x0CBE;&#x0CB2;&#x0CAE;&#x0CCD; &#x0C86;&#x0CAF;&#x0CCD;&#x0C95;&#x0CC6;',
+    '<h2>Views: choose the columns / &#x0C95;&#x0CBE;&#x0CB2;&#x0CAE;&#x0CCD; &#x0C86;&#x0CAF;&#x0CCD;&#x0C95;&#x0CC6;</h2>' +
+    '<p class="lead">For each use, <b>tick</b> the columns of the master sheet, put them in order (&uarr; &darr;) and type the heading you want printed. Press <b>Save view</b>. Then choose the books and make an <b>Excel</b>, a <b>printed list</b> or <b>labels</b>. You can change a view any time.<br>' +
+    '&#x0CAA;&#x0CCD;&#x0CB0;&#x0CA4;&#x0CBF; &#x0C89;&#x0CAA;&#x0CAF;&#x0CCB;&#x0C97;&#x0C95;&#x0CCD;&#x0C95;&#x0CC2; &#x0CAC;&#x0CC7;&#x0C95;&#x0CBE;&#x0CA6; &#x0C95;&#x0CBE;&#x0CB2;&#x0CAE;&#x0CCD; &#x0C97;&#x0CC6; &#x0C9F;&#x0CBF;&#x0C95;&#x0CCD; &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;, Save view &#x0C92;&#x0CA4;&#x0CCD;&#x0CA4;&#x0CBF;.</p>' +
+    '<div class="fbv-row"><div style="max-width:300px"><label>View</label><select id="fbv_sel"></select></div>' +
+    '<div style="max-width:260px"><label>or a new view name</label><input id="fbv_new" placeholder="e.g. Kannada books list"></div>' +
+    '<div style="flex:0 0 auto;min-width:0"><button class="s" id="fbv_load">Load views</button></div></div>' +
+    '<div id="fbv_note"></div>' +
+    '<div class="fbv-row"><div style="flex:0 0 auto;min-width:0"><a href="#" id="fbv_all">Tick all</a> &middot; <a href="#" id="fbv_none">Untick all</a> &middot; <input id="fbv_filter" placeholder="find a column" style="width:200px;padding:5px"></div></div>' +
+    '<div class="fbv-cols" id="fbv_cols"><i>Type the PIN, press Connect, then Load views.</i></div>' +
+    '<p><button class="g" id="fbv_save">Save view</button> <button class="r" id="fbv_del" style="display:none">Delete this view</button> <span id="fbv_smsg"></span></p>' +
+    '<h3 style="color:#14306b;margin:14px 0 4px">Make it / &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;</h3>' +
+    '<div class="fbv-row"><div style="max-width:260px"><label>Which books</label><select id="fbv_mode">' +
+    '<option value="range">Acc No from - to</option><option value="tab">One register tab</option><option value="rack">One rack</option>' +
+    '<option value="verified">Verified in stack verification (dates)</option><option value="discarded">Discarded books</option><option value="lost">Lost / missing books</option>' +
+    '<option value="issued">Issued now</option><option value="all">ALL books (big)</option></select></div>' +
+    '<div class="fbvm m-range" style="max-width:150px"><label>From</label><input id="fbv_from" placeholder="G-1"></div><div class="fbvm m-range" style="max-width:150px"><label>To</label><input id="fbv_to" placeholder="G-500"></div>' +
+    '<div class="fbvm m-tab" style="max-width:200px;display:none"><label>Tab</label><select id="fbv_tab"></select></div>' +
+    '<div class="fbvm m-rack" style="max-width:200px;display:none"><label>Rack (words)</label><input id="fbv_rack" placeholder="Rack 12"></div>' +
+    '<div class="fbvm m-verified" style="max-width:170px;display:none"><label>From date</label><input id="fbv_d1" type="date"></div><div class="fbvm m-verified" style="max-width:170px;display:none"><label>To date</label><input id="fbv_d2" type="date"></div></div>' +
+    '<p><button id="fbv_x">Download Excel</button> <button id="fbv_p">Print list (A4)</button> <button class="y" id="fbv_l">Print labels / stickers</button> ' +
+    '<span style="font-size:13px">Labels per row <select id="fbv_lc" style="width:auto;padding:4px"><option>2</option><option selected>3</option><option>4</option></select></span></p><div id="fbv_msg"></div>');
+  var pU = addTab(11, '&#8679; Bulk upload / &#x0C92;&#x0C9F;&#x0CCD;&#x0C9F;&#x0CBF;&#x0C97;&#x0CC6; &#x0C85;&#x0CAA;&#x0CCD;&#x200C;&#x0CB2;&#x0CCB;&#x0CA1;&#x0CCD;',
+    '<h2>Bulk upload / &#x0C92;&#x0C9F;&#x0CCD;&#x0C9F;&#x0CBF;&#x0C97;&#x0CC6; &#x0C85;&#x0CAA;&#x0CCD;&#x200C;&#x0CB2;&#x0CCB;&#x0CA1;&#x0CCD;</h2>' +
+    '<p class="lead"><b>1.</b> Download the Excel template (every heading of the master sheet). <b>2.</b> Keep only the columns you need, in any order; <b>Acc No</b> must be there. Fill it (many new books, or corrections of old books, or old discarded / lost books). <b>3.</b> Upload it and press <b>Check</b>: you see every change (old &rarr; new), the new books and the errors. Nothing is saved yet. <b>4.</b> Press <b>Save</b>.<br>' +
+    'An <b>empty cell never erases</b> what is in the master. Dropdown columns take the code (1) or the words (Lost by student).</p>' +
+    '<p><button class="s" id="fbu_tpl">1. Download Excel template</button></p>' +
+    '<div class="fbv-row"><div><label>2. Your filled file (.xlsx or .csv)</label><input type="file" id="fbu_file" accept=".xlsx,.xls,.csv"></div>' +
+    '<div style="max-width:420px"><label>New Acc Nos (not in the master yet) go to</label><select id="fbu_to"><option value="">FINAL_BOOKS only (old discarded / lost books that are in no register)</option></select></div></div>' +
+    '<p><button id="fbu_check">3. Check</button> <button class="g" id="fbu_save" disabled>4. Save</button> <span id="fbu_prog"></span></p>' +
+    '<div id="fbu_msg"></div><div id="fbu_out"></div>');
+
+  var oTab = tab;
+  tab = function (n) {
+    [10, 11].forEach(function (k) { var on = n === k; $i('p' + k).style.display = on ? 'block' : 'none'; $i('t' + k).className = on ? 'y on' : 'y'; });
+    if (n !== 10 && n !== 11) return oTab(n);
+    for (var i = 0; i <= 9; i++) { var pp = $i('p' + i), tt = $i('t' + i); if (pp) pp.style.display = 'none'; if (tt) tt.className = (i === 8 || i === 9 ? 'y' : ''); }
+    if (n === 10 && !V) loadViews();
+    if (n === 11 && !U) loadHeads();
+    window.scrollTo(0, 0);
+  };
+
+  // ================= VIEWS =================
+  var V = null, CUR = [];
+  function vmsg(h, c) { $i('fbv_msg').innerHTML = h ? '<div class="msg ' + (c || 'i') + '">' + h + '</div>' : ''; }
+  function loadViews(keep) {
+    $i('fbv_cols').innerHTML = '<i>Loading ...</i>';
+    return call({ action: 'vlist' }).then(function (r) {
+      V = r; var sel = $i('fbv_sel'), was = keep || sel.value;
+      sel.innerHTML = r.order.map(function (v) { return '<option>' + e(v) + '</option>'; }).join('');
+      if (was && r.order.indexOf(was) >= 0) sel.value = was;
+      $i('fbv_tab').innerHTML = r.tabs.map(function (t) { return '<option>' + e(t) + '</option>'; }).join('') + '<option>(not in a register)</option>';
+      pick();
+    }).catch(function (x) { $i('fbv_cols').innerHTML = '<div class="msg er">' + e(x.message) + '</div>'; });
+  }
+  var NOTES = {
+    'Public search': 'This view decides the book details on the <b>public website</b>. Staff remarks (952$x) and prices are never shown there.',
+    'Staff screens': 'This view decides the FINAL_BOOKS part of the book details on the <b>admin page</b> (search, issue, discard, stack verification).',
+    'Koha upload': 'This view decides which <b>$ fields</b> go into the Koha file (New Book Desk tab 5). 952$p is always in.',
+    'Spine label': 'Labels: the first ticked column is printed big; Acc No gets a barcode.'
+  };
+  function pick() {
+    var name = $i('fbv_new').value.trim() || $i('fbv_sel').value;
+    var cols = (V.views[name] || []).map(function (c) { return { h: c.h, as: c.as, on: true }; });
+    var have = {}; cols.forEach(function (c) { have[c.h] = 1; });
+    V.heads.forEach(function (h) { if (!have[h]) cols.push({ h: h, as: h.replace(/^\d{3}\$\w\s*\u2013\s*/, ''), on: false }); });
+    CUR = cols;
+    $i('fbv_note').innerHTML = NOTES[name] ? '<div class="fbv-note">' + NOTES[name] + '</div>' : '';
+    $i('fbv_del').style.display = V.fixed.indexOf(name) < 0 && V.views[name] ? '' : 'none';
+    draw();
+  }
+  function draw() {
+    var f = $i('fbv_filter').value.trim().toLowerCase();
+    $i('fbv_cols').innerHTML = CUR.map(function (c, i) {
+      if (f && c.h.toLowerCase().indexOf(f) < 0) return '';
+      return '<div class="fbv-col' + (c.on ? ' on' : '') + '"><input type="checkbox" data-i="' + i + '"' + (c.on ? ' checked' : '') + '><span class="nm" title="' + e(c.h) + '">' + e(c.h) + '</span>' +
+        '<input class="as" data-as="' + i + '" value="' + e(c.as) + '" title="Heading to show">' +
+        (c.on ? '<button data-up="' + i + '" title="up">&uarr;</button><button data-dn="' + i + '" title="down">&darr;</button>' : '') + '</div>';
+    }).join('');
+    var q = function (s, fn) { Array.prototype.forEach.call($i('fbv_cols').querySelectorAll(s), fn); };
+    q('input[type=checkbox]', function (x) { x.onchange = function () { var c = CUR[x.getAttribute('data-i')]; c.on = x.checked; CUR = CUR.filter(function (y) { return y.on; }).concat(CUR.filter(function (y) { return !y.on; })); draw(); }; });
+    q('input.as', function (x) { x.oninput = function () { CUR[x.getAttribute('data-as')].as = x.value; }; });
+    q('[data-up]', function (x) { x.onclick = function () { var i = +x.getAttribute('data-up'); if (i > 0) { var t = CUR[i - 1]; CUR[i - 1] = CUR[i]; CUR[i] = t; draw(); } }; });
+    q('[data-dn]', function (x) { x.onclick = function () { var i = +x.getAttribute('data-dn'); if (CUR[i + 1] && CUR[i + 1].on) { var t = CUR[i + 1]; CUR[i + 1] = CUR[i]; CUR[i] = t; draw(); } }; });
+  }
+  $i('fbv_load').onclick = function () { loadViews(); };
+  $i('fbv_sel').onchange = function () { $i('fbv_new').value = ''; pick(); };
+  $i('fbv_new').oninput = function () { if (V) pick(); };
+  $i('fbv_filter').oninput = draw;
+  $i('fbv_all').onclick = function (ev) { ev.preventDefault(); CUR.forEach(function (c) { c.on = true; }); draw(); };
+  $i('fbv_none').onclick = function (ev) { ev.preventDefault(); CUR.forEach(function (c) { c.on = false; }); draw(); };
+  $i('fbv_save').onclick = function () {
+    var name = $i('fbv_new').value.trim() || $i('fbv_sel').value, cols = CUR.filter(function (c) { return c.on; }).map(function (c) { return { h: c.h, as: c.as }; });
+    $i('fbv_smsg').textContent = 'Saving ...';
+    call({ action: 'vsave', name: name, cols: cols }).then(function () { $i('fbv_new').value = ''; $i('fbv_smsg').innerHTML = '<span style="color:#1b7a3a">&#10003; View "' + e(name) + '" saved (' + cols.length + ' columns).</span>'; loadViews(name); })
+      .catch(function (x) { $i('fbv_smsg').innerHTML = '<span style="color:#b3261e">' + e(x.message) + '</span>'; });
+  };
+  $i('fbv_del').onclick = function () {
+    var name = $i('fbv_sel').value; if (!confirm('Delete the view "' + name + '"? (The master sheet is not changed.)')) return;
+    call({ action: 'vdel', name: name }).then(function () { loadViews(); }).catch(function (x) { alert(x.message); });
+  };
+  $i('fbv_mode').onchange = function () { var m = $i('fbv_mode').value; Array.prototype.forEach.call(document.querySelectorAll('.fbvm'), function (d) { d.style.display = d.classList.contains('m-' + m) ? '' : 'none'; }); };
+  function rowsAll() {
+    var name = $i('fbv_new').value.trim() || $i('fbv_sel').value;
+    if (!V || !V.views[name]) return Promise.reject(new Error('Save the view first.'));
+    var src = { mode: $i('fbv_mode').value, from: $i('fbv_from').value, to: $i('fbv_to').value, tab: $i('fbv_tab').value, rack: $i('fbv_rack').value, d1: $i('fbv_d1').value, d2: $i('fbv_d2').value };
+    var all = [], heads = null;
+    function more(off) {
+      vmsg('Reading the books ... ' + all.length);
+      return call({ action: 'vrows', name: name, src: src, offset: off, limit: 5000 }).then(function (r) {
+        heads = r.heads; all = all.concat(r.rows);
+        if (r.next != null) return more(r.next);
+        vmsg(all.length + ' book(s).', 'ok'); return { name: name, heads: heads, rows: all };
+      });
+    }
+    return more(0);
+  }
+  $i('fbv_x').onclick = function () {
+    Promise.all([rowsAll(), xlsx()]).then(function (a) {
+      var r = a[0], ws = XLSX.utils.aoa_to_sheet([r.heads].concat(r.rows)), wb = XLSX.utils.book_new();
+      ws['!cols'] = r.heads.map(function (h) { return { wch: Math.min(40, Math.max(10, h.length + 2)) }; });
+      XLSX.utils.book_append_sheet(wb, ws, r.name.slice(0, 30));
+      XLSX.writeFile(wb, r.name.replace(/[^\w\- ]/g, '') + '_' + new Date().toISOString().slice(0, 10) + '.xlsx');
+    }).catch(function (x) { vmsg(e(x.message), 'er'); });
+  };
+  function printWin(title, body, css) {
+    var w = window.open('', '_blank'); if (!w) { alert('Allow pop-ups for this page to print.'); return null; }
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + e(title) + '</title><style>@page{size:A4;margin:10mm}body{font-family:"Noto Sans","Noto Sans Kannada",Arial,sans-serif;font-size:11px;margin:0}' + css + '</style></head><body>' + body + '</body></html>');
+    w.document.close(); return w;
+  }
+  $i('fbv_p').onclick = function () {
+    rowsAll().then(function (r) {
+      var body = '<h3 style="margin:0 0 6px">' + e(r.name) + ' &middot; ' + r.rows.length + ' books &middot; ' + new Date().toLocaleDateString() + '</h3><table><thead><tr><th>Sl</th>' + r.heads.map(function (h) { return '<th>' + e(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        r.rows.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td>' + x.map(function (v) { return '<td>' + e(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+      var w = printWin(r.name, body, 'table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:2px 4px;text-align:left;vertical-align:top}th{background:#eee}thead{display:table-header-group}tr{page-break-inside:avoid}');
+      if (w) setTimeout(function () { w.print(); }, 600);
+    }).catch(function (x) { vmsg(e(x.message), 'er'); });
+  };
+  $i('fbv_l').onclick = function () {
+    Promise.all([rowsAll(), jsb()]).then(function (a) {
+      var r = a[0], per = +$i('fbv_lc').value, acc = r.heads.findIndex(function (h) { return /952\$p|Acc No|Barcode/i.test(h); });
+      var body = '<div class="g">' + r.rows.map(function (x) {
+        return '<div class="l">' + x.map(function (v, i) { return i === acc ? '' : '<div class="' + (i === 0 || (acc === 0 && i === 1) ? 'big' : 'sm') + '">' + e(v) + '</div>'; }).join('') +
+          (acc >= 0 && x[acc] ? '<svg class="bc" data-v="' + e(x[acc]) + '"></svg>' : '') + '</div>';
+      }).join('') + '</div>';
+      var w = printWin('Labels', body, '.g{display:grid;grid-template-columns:repeat(' + per + ',1fr);gap:2mm}.l{border:1px dashed #bbb;padding:2mm;text-align:center;page-break-inside:avoid;min-height:30mm}.big{font-size:15px;font-weight:bold}.sm{font-size:11px}svg{max-width:100%;height:12mm}');
+      if (!w) return;
+      var s = w.document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js';
+      s.onload = function () { Array.prototype.forEach.call(w.document.querySelectorAll('svg.bc'), function (g) { try { w.JsBarcode(g, g.getAttribute('data-v'), { format: 'CODE128', height: 30, fontSize: 12, margin: 0 }); } catch (x) {} }); setTimeout(function () { w.print(); }, 400); };
+      w.document.head.appendChild(s);
+    }).catch(function (x) { vmsg(e(x.message), 'er'); });
+  };
+
+  // ================= BULK UPLOAD =================
+  var U = null, ROWS = null, CHECK = null;
+  function umsg(h, c) { $i('fbu_msg').innerHTML = h ? '<div class="msg ' + (c || 'i') + '">' + h + '</div>' : ''; }
+  function loadHeads() {
+    return call({ action: 'bheads' }).then(function (r) {
+      U = r; var sel = $i('fbu_to');
+      r.tabs.forEach(function (t) { var o = document.createElement('option'); o.value = t; o.textContent = 'Register tab ' + t + ' (new books, next to the old ones)'; sel.appendChild(o); });
+    }).catch(function (x) { umsg(e(x.message), 'er'); });
+  }
+  $i('fbu_tpl').onclick = function () {
+    Promise.all([U ? Promise.resolve() : loadHeads(), xlsx()]).then(function () {
+      var wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([U.heads]);
+      ws['!cols'] = U.heads.map(function (h) { return { wch: Math.min(32, Math.max(12, h.length)) }; });
+      XLSX.utils.book_append_sheet(wb, ws, 'Books');
+      var help = [['Column', 'Allowed values (dropdown columns) - type the code or the words']];
+      Object.keys(U.lists).forEach(function (h) { help.push([h, U.lists[h].join('  |  ')]); });
+      help.push([]); help.push(['Rules', 'Keep only the columns you need, any order. Acc No must be there. An empty cell never erases. New headings: you choose to add them as new columns or skip.']);
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(help), 'Help');
+      XLSX.writeFile(wb, 'FINAL_BOOKS_bulk_template.xlsx');
+    }).catch(function (x) { umsg(e(x.message), 'er'); });
+  };
+  $i('fbu_file').onchange = function () {
+    var f = this.files[0]; ROWS = null; CHECK = null; $i('fbu_save').disabled = true; $i('fbu_out').innerHTML = ''; if (!f) return;
+    umsg('Reading the file ...');
+    xlsx().then(function () {
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var wb = XLSX.read(new Uint8Array(rd.result), { type: 'array', cellDates: true }), ws = wb.Sheets[wb.SheetNames[0]];
+          var json = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false, dateNF: 'yyyy-mm-dd' });
+          ROWS = json.filter(function (r) { return Object.keys(r).some(function (k) { return String(r[k]).trim() !== ''; }); }).map(function (r) {
+            var o = {}; Object.keys(r).forEach(function (k) { if (!/^__EMPTY/.test(k)) o[k.trim()] = String(r[k]).trim(); }); return o; });
+          umsg(ROWS.length + ' row(s) read from "' + e(wb.SheetNames[0]) + '". Press <b>3. Check</b>.', 'ok');
+        } catch (x) { umsg('Could not read the file: ' + e(x.message), 'er'); }
+      };
+      rd.readAsArrayBuffer(f);
+    }).catch(function (x) { umsg(e(x.message), 'er'); });
+  };
+  function chunks(list, n) { var o = []; for (var i = 0; i < list.length; i += n) o.push(list.slice(i, i + n)); return o; }
+  $i('fbu_check').onclick = function () {
+    if (!ROWS || !ROWS.length) { umsg('Choose the filled file first.', 'w'); return; }
+    var parts = chunks(ROWS, 200), all = { sum: { change: 0, same: 0, new: 0, error: 0 }, list: [], unknown: [], readOnly: [], matched: [] }, k = 0;
+    $i('fbu_save').disabled = true;
+    (function next() {
+      if (k >= parts.length) return show(all);
+      $i('fbu_prog').textContent = 'Checking ' + (k * 200 + 1) + ' - ' + Math.min(ROWS.length, (k + 1) * 200) + ' of ' + ROWS.length + ' ...';
+      call({ action: 'bcheck', rows: parts[k], newTo: $i('fbu_to').value }).then(function (r) {
+        Object.keys(r.sum).forEach(function (s) { all.sum[s] += r.sum[s]; });
+        r.list.forEach(function (x) { x.n += k * 200; all.list.push(x); });
+        r.unknown.forEach(function (h) { if (all.unknown.indexOf(h) < 0) all.unknown.push(h); });
+        r.readOnly.forEach(function (h) { if (all.readOnly.indexOf(h) < 0) all.readOnly.push(h); });
+        if (!all.matched.length) all.matched = r.matched;
+        k++; next();
+      }).catch(function (x) { $i('fbu_prog').textContent = ''; umsg(e(x.message), 'er'); });
+    })();
+  };
+  function show(c) {
+    CHECK = c; $i('fbu_prog').textContent = '';
+    var s = c.sum, h = '<div class="msg ' + (s.error ? 'w' : 'ok') + '"><b>' + s.change + '</b> book(s) will change &middot; <b>' + s['new'] + '</b> new book(s) &middot; ' + s.same + ' already the same &middot; <b style="color:#b3261e">' + s.error + ' error(s)</b> (rows with an error are left out).</div>';
+    h += '<p style="font-size:13px"><b>Columns matched:</b> ' + c.matched.map(function (m) { return e(m[0]) + (m[0] !== m[1] ? ' &rarr; ' + e(m[1]) : ''); }).join(', ') + '</p>';
+    if (c.readOnly.length) h += '<p style="font-size:13px">Filled by the program, so skipped: ' + e(c.readOnly.join(', ')) + '</p>';
+    if (c.unknown.length) h += '<div class="fbv-note"><b>These headings are not in the master sheet.</b> Tick the ones to ADD as new columns (the others are skipped):<br>' +
+      c.unknown.map(function (u, i) { return '<label style="display:inline-block;margin-right:14px;font-weight:normal"><input type="checkbox" class="fbu-add" value="' + e(u) + '" style="width:auto"> ' + e(u) + '</label>'; }).join('') + '</div>';
+    var show = c.list.filter(function (x) { return x.kind !== 'same'; }).slice(0, 500);
+    h += '<div style="overflow-x:auto;max-height:520px;overflow-y:auto"><table class="fbu-t"><tr><th>Row</th><th>Acc No</th><th>What</th><th>Changes (old &rarr; new) / errors</th></tr>' +
+      show.map(function (x) {
+        var what = { change: 'change', 'new': 'NEW book', error: 'ERROR' }[x.kind];
+        var det = x.kind === 'error' ? e(x.errors.join('; ')) : x.changes.map(function (ch) { return '<b>' + e(ch.h) + '</b>: <del>' + e(ch.old) + '</del> &rarr; <ins>' + e(ch.now) + '</ins>'; }).join('<br>');
+        if (x.kind === 'new') det = 'will be added to ' + e($i('fbu_to').value || 'FINAL_BOOKS only');
+        return '<tr class="' + x.kind + '"><td>' + x.n + '</td><td>' + e(x.acc) + '</td><td>' + what + '</td><td>' + det + '</td></tr>';
+      }).join('') + '</table></div>';
+    if (c.list.length > show.length + s.same) h += '<p style="font-size:12px">(first 500 rows shown)</p>';
+    $i('fbu_out').innerHTML = h;
+    $i('fbu_save').disabled = !(s.change + s['new']);
+  }
+  $i('fbu_save').onclick = function () {
+    if (!CHECK) return;
+    var add = Array.prototype.filter.call(document.querySelectorAll('.fbu-add'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+    var ok = {}; CHECK.list.forEach(function (x) { if (x.kind === 'change' || x.kind === 'new') ok[x.n] = 1; });
+    var rows = ROWS.filter(function (r, i) { return ok[i + 1]; });
+    if (!confirm('Save ' + rows.length + ' book(s) into the master sheet' + ($i('fbu_to').value ? ' and register tab ' + $i('fbu_to').value : '') + '?' + (add.length ? '\nNew columns: ' + add.join(', ') : ''))) return;
+    var parts = chunks(rows, 100), k = 0, done = 0;
+    $i('fbu_save').disabled = true; $i('fbu_check').disabled = true;
+    (function next() {
+      if (k >= parts.length) { $i('fbu_prog').textContent = ''; $i('fbu_check').disabled = false; umsg('&#10003; Saved ' + done + ' book(s). Every change is in BOOK_EDIT_LOG (One Book tab shows it, with Undo).', 'ok'); $i('fbu_out').innerHTML = ''; CHECK = null; return; }
+      $i('fbu_prog').textContent = 'Saving ' + (k * 100 + 1) + ' - ' + Math.min(rows.length, (k + 1) * 100) + ' of ' + rows.length + ' ...';
+      call({ action: 'bapply', rows: parts[k], newTo: $i('fbu_to').value, addCols: k === 0 ? add : [], by: by() }).then(function (r) {
+        done += (r.sum.change || 0) + (r.sum['new'] || 0); k++; next();
+      }).catch(function (x) { $i('fbu_prog').textContent = ''; $i('fbu_check').disabled = false; umsg('Stopped at row ' + (k * 100 + 1) + ': ' + e(x.message) + ' (rows before it are saved; press Check again).', 'er'); });
+    })();
+  };
+})();
+</script>
+<!-- ===== end Views + Bulk upload ===== -->
 
 </body></html>
