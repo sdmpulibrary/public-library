@@ -2598,5 +2598,165 @@ function sxMailCopy(b){
   mark();
 })();
 </script>
+<!-- ===== Phase D (5 Dec 2026): student book search from FINAL_BOOKS - one line per title, copies, rack, same shelf, rack map, syllabus, e-book, reserve ===== -->
+<style>
+.fbs-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px;font-size:14px}
+.fbs-bar label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.fbs-bar select,.fbs-bar button{padding:8px 12px;border-radius:9px;border:1px solid var(--border,#e4d9bd);background:var(--card,#fffbf1);color:var(--ink,#20241f);font:inherit;cursor:pointer}
+.fbs-bar button.on{background:var(--forest,#1b4b43);color:#fff}
+.fbs-card{border:1px solid var(--border,#e4d9bd);background:var(--card,#fffbf1);border-radius:12px;padding:12px 14px;margin:10px 0}
+.fbs-t{font-weight:700;font-size:17px;color:var(--forest,#1b4b43)}
+.fbs-a{color:var(--muted,#6b6255);font-size:14px;margin-top:2px}
+.fbs-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fbs-chip{font-size:12.5px;padding:3px 9px;border-radius:999px;background:rgba(27,75,67,.08);border:1px solid var(--border,#e4d9bd)}
+.fbs-where{background:#fff3cd;border-color:#e9c46a;color:#5c4400;font-weight:600}
+.fbs-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fbs-p{font-size:13px;font-weight:700;padding:4px 10px;border-radius:8px}
+.fbs-p.av{background:#dff3e4;color:#1b6b34}.fbs-p.ou{background:#fde2e1;color:#9b2c2c}.fbs-p.li{background:#e6eefb;color:#1d4e9e}.fbs-p.go{background:#eee;color:#666}
+.fbs-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.fbs-btns a,.fbs-btns button{font:inherit;font-size:13.5px;padding:7px 12px;border-radius:9px;border:1px solid var(--forest,#1b4b43);background:transparent;color:var(--forest,#1b4b43);cursor:pointer;text-decoration:none;font-weight:600}
+.fbs-btns .res{background:var(--wine,#7a3b3b);border-color:var(--wine,#7a3b3b);color:#fff}
+.fbs-btns .eb{background:var(--forest,#1b4b43);color:#fff}
+.fbs-more{margin-top:10px;overflow-x:auto}
+.fbs-tb{border-collapse:collapse;width:100%;font-size:13px}
+.fbs-tb th,.fbs-tb td{border-bottom:1px solid var(--border,#e4d9bd);padding:5px 8px;text-align:left;white-space:nowrap}
+.fbs-note{font-size:13px;color:var(--muted,#6b6255);margin:6px 0}
+.fbs-racks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:10px}
+.fbs-rack{border:1px solid var(--border,#e4d9bd);border-radius:12px;padding:10px 12px;background:var(--card,#fffbf1)}
+.fbs-rack h4{margin:0 0 4px;color:var(--forest,#1b4b43);font-size:16px}
+.fbs-rack .sh{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.fbs-rack .sh button{font-size:12px;padding:3px 8px;border-radius:7px;border:1px solid var(--border,#e4d9bd);background:#fff;cursor:pointer}
+@media (max-width:600px){.fbs-t{font-size:15.5px}.fbs-tb th,.fbs-tb td{white-space:normal}}
+</style>
+<script>
+(function () {
+  var ADMIN = 'https://script.google.com/macros/s/AKfycbwEMCy15KFV5YvYZMklzSsqDIaEd3cEzcj7TctJtLPkoXYzIp2_ywisicr6Yf71PTbM/exec';
+  var MY = 'my/';
+  var input = document.getElementById('book-query'), box = document.getElementById('book-results');
+  if (!input || !box || typeof window.doPublicSearch !== 'function') return;
+  var oldSearch = window.doPublicSearch, useOld = false;
+  function e(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function dmy(s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : e(s); }
+  function call(req) {
+    return fetch(ADMIN, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: 'fbsPublic', args: [req] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.ok) return j.result; var x = new Error((j && j.error) || 'Server error'); x.old = /Not allowed|missing in this project|Unknown action/.test(x.message); throw x; });
+  }
+  // ---- bar under the search box
+  var bar = document.createElement('div'); bar.className = 'fbs-bar';
+  bar.innerHTML = '<label><input type="checkbox" id="fbs_shelf"> Only books on the shelf / &#x0CB6;&#x0CC6;&#x0CB2;&#x0CCD;&#x0CAB;&#x0CCD;&zwnj;&#x0CA8;&#x0CB2;&#x0CCD;&#x0CB2;&#x0CBF;&#x0CB0;&#x0CC1;&#x0CB5;&#x0CC1;&#x0CA6;&#x0CC1; &#x0CAE;&#x0CBE;&#x0CA4;&#x0CCD;&#x0CB0;</label>' +
+    '<select id="fbs_course" style="display:none"><option value="">Syllabus books / &#x0CAA;&#x0CA0;&#x0CCD;&#x0CAF; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95;</option></select>' +
+    '<button type="button" id="fbs_map">&#128506; Rack map / &#x0CB0;&#x0CCD;&#x0CAF;&#x0CBE;&#x0C95;&#x0CCD; &#x0CA8;&#x0C95;&#x0CCD;&#x0CB7;&#x0CC6;</button>';
+  box.parentNode.insertBefore(bar, box);
+  document.getElementById('fbs_shelf').onchange = function () { if (input.value.trim() || document.getElementById('fbs_course').value) window.doPublicSearch(); };
+
+  var COURSES = null;
+  call({ action: 'courses' }).then(function (r) {
+    COURSES = r.list || [];
+    if (!COURSES.length) return;
+    var s = document.getElementById('fbs_course');
+    COURSES.forEach(function (c, i) { var o = document.createElement('option'); o.value = i; o.textContent = c.course + (c.sem ? ' - Sem ' + c.sem : '') + ' (' + c.titles + ')'; s.appendChild(o); });
+    s.style.display = '';
+    s.onchange = function () { if (s.value !== '') { input.value = ''; window.doPublicSearch(); } };
+  }).catch(function (x) { if (x.old) useOld = true; });
+
+  // ---- one title
+  function card(G) {
+    var pills = '';
+    if (G.available) pills += '<span class="fbs-p av">' + G.available + ' on the shelf</span>';
+    if (G.out) pills += '<span class="fbs-p ou">' + G.out + ' issued' + (G.due && !G.available ? ' (back by ' + dmy(G.due) + ')' : '') + '</span>';
+    if (G.lib) pills += '<span class="fbs-p li">' + G.lib + ' read in the library</span>';
+    if (G.gone) pills += '<span class="fbs-p go">' + G.gone + ' not available</span>';
+    var meta = [G.edition, G.publisher, G.year].filter(String).map(e).join(' &middot; ');
+    var chips = '';
+    if (G.where && (G.available || G.lib)) chips += '<span class="fbs-chip fbs-where">&#128205; ' + e(G.where) + '</span>';
+    if (G.call) chips += '<span class="fbs-chip"><b>Call No:</b> ' + e(G.call) + '</span>';
+    if (G.cc) chips += '<span class="fbs-chip"><b>CC:</b> ' + e(G.cc) + '</span>';
+    if (G.course) chips += '<span class="fbs-chip">&#127891; ' + e(G.course) + (G.sem ? ' Sem ' + e(G.sem) : '') + (G.paper ? ' &middot; ' + e(G.paper) : '') + '</span>';
+    if (G.subject) chips += '<span class="fbs-chip">' + e(String(G.subject).split(/[;|]/)[0]) + '</span>';
+    var btns = '<button type="button" data-k="more">Copies &amp; details</button>';
+    if (G.where) btns += '<button type="button" data-k="shelf">Same shelf</button>';
+    if (G.elink) btns += '<a class="eb" href="' + e(G.elink) + '" target="_blank" rel="noopener">&#128214; Read online</a>';
+    if (G.reserveAcc) btns += '<a class="res" href="' + MY + '?reserve=' + encodeURIComponent(G.reserveAcc) + '" target="_blank" rel="noopener">Reserve</a>';
+    var d = document.createElement('div'); d.className = 'fbs-card';
+    d.innerHTML = '<div class="fbs-t">' + e(G.title || '(no title)') + (G.subtitle ? ' <span style="font-weight:500;font-size:14px">: ' + e(G.subtitle) + '</span>' : '') + '</div>' +
+      '<div class="fbs-a">' + e(G.author) + (meta ? ' &middot; ' + meta : '') + '</div>' +
+      '<div class="fbs-pills">' + (pills || '<span class="fbs-p go">' + G.copies + ' copies</span>') + '</div>' +
+      '<div class="fbs-chips">' + chips + '</div><div class="fbs-btns">' + btns + '</div><div class="fbs-more"></div>';
+    var more = d.querySelector('.fbs-more');
+    d.querySelector('[data-k=more]').onclick = function () { toggleCopies(G, more); };
+    var sb = d.querySelector('[data-k=shelf]'); if (sb) sb.onclick = function () { shelf({ acc: G.id }); };
+    return d;
+  }
+  function toggleCopies(G, more) {
+    if (more.innerHTML) { more.innerHTML = ''; return; }
+    more.innerHTML = '<div class="fbs-note">Loading&hellip;</div>';
+    call({ action: 'book', bookNo: G.bookNo, acc: G.id }).then(function (B) {
+      var h = '<table class="fbs-tb"><tr><th>Acc No</th><th>Status</th><th>Where</th><th>Call No</th></tr>' + B.list.map(function (c) {
+        var st = e(c.status) + (c.due ? ' (back by ' + dmy(c.due) + ')' : '');
+        return '<tr><td>' + e(c.acc) + '</td><td>' + st + '</td><td>' + e(c.rack) + (c.shelf ? ' / Shelf ' + e(c.shelf) : '') + '</td><td>' + e(c.call) + '</td></tr>';
+      }).join('') + '</table>';
+      if (B.isbn) h += '<div class="fbs-note">ISBN ' + e(B.isbn) + (B.lang ? ' &middot; Language ' + e(B.lang) : '') + '</div>';
+      h += '<div class="fbs-rec"></div>';
+      more.innerHTML = h;
+      try { if (typeof toggleBookRecord_ === 'function') toggleBookRecord_(more.querySelector('.fbs-rec'), G.id); } catch (x) {}
+    }).catch(function (x) { more.innerHTML = '<div class="fbs-note">' + e(x.message) + '</div>'; });
+  }
+  function list(r, title) {
+    box.innerHTML = '';
+    if (title) { var t = document.createElement('div'); t.className = 'fbs-note'; t.innerHTML = title; box.appendChild(t); }
+    if (!r.list.length) { box.insertAdjacentHTML('beforeend', '<div class="empty-note">No matches found. Try a different spelling (English or Kannada), or ask the desk staff.</div>'); return; }
+    r.list.forEach(function (G) { box.appendChild(card(G)); });
+    if (r.more) box.insertAdjacentHTML('beforeend', '<div class="fbs-note">Showing the first ' + r.list.length + ' of ' + r.total + ' titles. Type more words to narrow it.</div>');
+  }
+  function shelf(req) {
+    box.innerHTML = '<div class="empty-note">Finding the shelf&hellip;</div>';
+    call(Object.assign({ action: 'shelf' }, req)).then(function (r) {
+      list(r, '&#128218; <b>' + e(r.rack) + (r.shelf ? ' / Shelf ' + e(r.shelf) : '') + '</b>: ' + r.total + ' title(s), in call number order. <a href="#" id="fbs_back">&larr; back to the search</a>');
+      var b = document.getElementById('fbs_back'); if (b) b.onclick = function (ev) { ev.preventDefault(); window.doPublicSearch(); };
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }).catch(function (x) { box.innerHTML = '<div class="empty-note">' + e(x.message) + '</div>'; });
+  }
+  document.getElementById('fbs_map').onclick = function () {
+    box.innerHTML = '<div class="empty-note">Loading the rack map&hellip;</div>';
+    call({ action: 'map' }).then(function (m) {
+      if (!m.racks.length) { box.innerHTML = '<div class="empty-note">The rack map fills up as the library finishes stack verification. Please check again later.</div>'; return; }
+      box.innerHTML = '<div class="fbs-note">&#128506; <b>Rack map</b>: ' + m.racks.length + ' racks &middot; ' + m.placed + ' of ' + m.total + ' books placed. Tap a rack or a shelf to see its books.</div><div class="fbs-racks">' +
+        m.racks.map(function (R, i) {
+          return '<div class="fbs-rack"><h4><a href="#" data-r="' + i + '">' + e(R.rack) + '</a></h4><div class="fbs-note" style="margin:0">' + R.books + ' books' +
+            (R.from ? ' &middot; ' + e(R.from) + (R.to && R.to !== R.from ? ' to ' + e(R.to) : '') : '') + '</div>' +
+            (R.subjects.length ? '<div class="fbs-note" style="margin:4px 0 0">' + R.subjects.map(e).join(', ') + '</div>' : '') +
+            (R.shelves.length ? '<div class="sh">' + R.shelves.map(function (s) { return '<button type="button" data-r="' + i + '" data-s="' + e(s.shelf) + '">Shelf ' + e(s.shelf) + ' (' + s.books + ')</button>'; }).join('') + '</div>' : '') + '</div>';
+        }).join('') + '</div>';
+      Array.prototype.forEach.call(box.querySelectorAll('[data-r]'), function (a) {
+        a.onclick = function (ev) { ev.preventDefault(); var R = m.racks[+a.getAttribute('data-r')]; shelf({ rack: R.rack, shelf: a.getAttribute('data-s') || '' }); };
+      });
+    }).catch(function (x) { box.innerHTML = '<div class="empty-note">' + e(x.message) + '</div>'; });
+  };
+
+  if (typeof window.clearPublicSearch === 'function') {
+    var oldClear = window.clearPublicSearch;
+    window.clearPublicSearch = function () { var c = document.getElementById('fbs_course'); if (c) c.value = ''; document.getElementById('fbs_shelf').checked = false; return oldClear(); };
+  }
+  // ---- the search button
+  window.doPublicSearch = function () {
+    if (useOld) return oldSearch();
+    var q = input.value.trim(), fsel = document.getElementById('book-field-select'), field = fsel ? fsel.value : '';
+    var cs = document.getElementById('fbs_course'), ci = cs && cs.value !== '' ? COURSES[+cs.value] : null;
+    if (!q && !ci) { box.innerHTML = '<div class="empty-note">Type something to search &mdash; a title, author, subject, call number or Acc No (English or Kannada).</div>'; return; }
+    box.innerHTML = '<div class="empty-note">Searching&hellip;</div>';
+    var req = { action: 'search', q: q, field: { id: 'acc', genre: 'call' }[field] || field, onShelf: document.getElementById('fbs_shelf').checked };
+    if (ci) { req.course = ci.course; req.sem = ci.sem; }
+    call(req).then(function (r) {
+      list(r, (ci ? '&#127891; <b>' + e(ci.course) + (ci.sem ? ' Sem ' + e(ci.sem) : '') + '</b>' + (ci.papers.length ? ' &middot; ' + ci.papers.map(e).join(', ') : '') + ' &middot; ' : '') + r.total + ' title(s)');
+    }).catch(function (x) {
+      if (x.old || /Failed to fetch|NetworkError|JSON/.test(x.message)) { useOld = /Not allowed|missing/.test(x.message); return oldSearch(); }
+      box.innerHTML = '<div class="empty-note">' + e(x.message) + '</div>';
+    });
+  };
+})();
+</script>
+<!-- ===== end Phase D ===== -->
+
 </body>
 </html>
