@@ -273,5 +273,27 @@ footer a{color:var(--c1)}
   show(['search','lists','account'].indexOf(start)>=0 ? start : 'search');
 })();
 </script>
+<!-- ===== Phase D (5 Dec 2026): Reserve button on the website opens My Library with the book ready ===== -->
+<script>
+(function () {
+  try {
+    var p = new URLSearchParams(location.search), acc = p.get('reserve') || p.get('q');
+    if (!acc) return;
+    var q = document.getElementById('q'), b = document.getElementById('qBtn');
+    if (!q || !b) return;
+    q.value = acc;
+    setTimeout(function () {
+      b.click();
+      if (p.get('reserve')) {
+        var tip = document.createElement('div'); tip.className = 'tip';
+        tip.innerHTML = '<b>To reserve Acc No ' + acc.replace(/[^\w\- \/]/g, '') + ':</b> log in under <b>My Account</b> (one minute, code by e-mail), come back to <b>Search &amp; Reserve</b> and tap <b>Reserve</b>. We e-mail you when the book is back.';
+        q.parentNode.parentNode.insertBefore(tip, q.parentNode.nextSibling);
+      }
+    }, 400);
+  } catch (e) {}
+})();
+</script>
+<!-- ===== end Phase D ===== -->
+
 </body>
 </html>
