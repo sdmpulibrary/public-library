@@ -2873,4 +2873,10 @@ tab = function (n) {
 </script>
 <!-- ===== end Phase F ===== -->
 
+<!-- 6-Dec links: newbook/#onebook #views #bulk #shelf #koha #kiosk #spine #oldbooks opens that tab -->
+<script>(function(){var M={easy:0,oldbooks:8,onebook:9,views:10,bulk:11,shelf:12,koha:13,kiosk:14,spine:15},clicked=false;
+document.addEventListener('click',function(e){if(e.isTrusted)clicked=true;},true);
+function go(force){var h=(location.hash||'').replace('#','').toLowerCase();if(!(h in M))return;var b=document.getElementById('t'+M[h]);if(!b)return;if(!force&&(clicked||/\bon\b/.test(b.className)))return;try{if(typeof ezMore==='function'&&M[h]>1)ezMore(true);tab(M[h]);}catch(e){}}
+setTimeout(function(){go(true);},400);setTimeout(function(){go(false);},2500);setTimeout(function(){go(false);},6000);
+window.addEventListener('hashchange',function(){go(true);});})();</script>
 </body></html>
