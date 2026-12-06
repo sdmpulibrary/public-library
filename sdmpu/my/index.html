@@ -149,20 +149,38 @@ footer a{color:var(--c1)}
 
   // ---- search
   function statusPill(b){
+    if(b.copies!=null){
+      if(b.available) return '<span class="pill av">'+b.available+(b.copies>1?' of '+b.copies:'')+' on the shelf</span>'+(b.out?' <span class="pill is">'+b.out+' issued</span>':'');
+      if(b.out) return '<span class="pill is">Issued &#xB7; back by '+esc(b.dueDate)+'</span>';
+      if(b.lib) return '<span class="pill av">Read in the library</span>';
+      return '<span class="pill wt">Not available now</span>';
+    }
     if(!b.issued) return '<span class="pill av">Available</span>';
     return '<span class="pill is">Issued &#xB7; due '+esc(b.dueDate)+'</span>'+(b.reserved?' <span class="pill wt">'+b.reserved+' waiting</span>':'');
+  }
+  function dmyF(s){ var m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m? m[3]+'-'+m[2]+'-'+m[1] : String(s||''); }
+  function showRes(r){
+    $('qBtn').disabled=false; msg('qMsg', r.total ? (r.total+(r.fast?' title(s)':' book(s)')+' found'+(r.total>r.results.length?' - showing the first '+r.results.length+'. Type more words to narrow down.':'')) : 'No books found. Try a shorter word, or the author name.');
+    var box=$('qRes'); box.style.display=r.results.length?'block':'none';
+    box.innerHTML=r.results.map(function(b){
+      var meta = b.copies!=null ? ('Acc No '+esc(b.acc)+(b.copies>1?' &#xB7; '+b.copies+' copies':'')+(b.shelf?' &#xB7; &#128205; '+esc(b.shelf):'')) : ('Acc No '+esc(b.acc)+(b.shelf?' &#xB7; Shelf '+esc(b.shelf):''));
+      return '<div class="item"><div><div class="t">'+esc(b.title)+'</div><div class="a">'+esc(b.author)+'</div><div class="meta">'+meta+'</div><div style="margin-top:4px">'+statusPill(b)+'</div></div>'+
+        '<div><button class="b2" data-res="'+esc(b.acc)+'">Reserve</button></div></div>';
+    }).join('');
   }
   function search(){
     var q=$('q').value.trim(); if(q.length<2){ msg('qMsg','Type at least 2 letters.','bad'); return; }
     msg('qMsg','Searching...'); $('qBtn').disabled=true;
-    call('mpSearch',[q],function(r){
-      $('qBtn').disabled=false; msg('qMsg', r.total ? (r.total+' book(s) found'+(r.total>r.results.length?' - showing the first '+r.results.length+'. Type more words to narrow down.':'')) : 'No books found. Try a shorter word, or the author name.');
-      var box=$('qRes'); box.style.display=r.results.length?'block':'none';
-      box.innerHTML=r.results.map(function(b){
-        return '<div class="item"><div><div class="t">'+esc(b.title)+'</div><div class="a">'+esc(b.author)+'</div><div class="meta">Acc No '+esc(b.acc)+(b.shelf?' &#xB7; Shelf '+esc(b.shelf):'')+'</div><div style="margin-top:4px">'+statusPill(b)+'</div></div>'+
-          '<div><button class="b2" data-res="'+esc(b.acc)+'">Reserve</button></div></div>';
-      }).join('');
-    },function(m){ $('qBtn').disabled=false; msg('qMsg',m,'bad'); });
+    var fail=function(m){ $('qBtn').disabled=false; msg('qMsg',m,'bad'); };
+    var server=function(){ call('mpSearch',[q],showRes,fail); };
+    if(!window.FBW){ server(); return; }
+    window.FBW.wait(4000).then(function(ok){
+      var r=null; try{ r = ok ? window.FBW.run({action:'search', q:q, max:50}) : null; }catch(e){ r=null; }
+      if(!r || !r.total){ server(); return; }
+      showRes({ total:r.total, fast:true, results:r.list.map(function(G){
+        return { title:G.title+(G.subtitle?' : '+G.subtitle:''), author:G.author, acc:G.reserveAcc||G.id, shelf:(G.available||G.lib)?G.where:'',
+                 issued:!G.available && G.out>0, dueDate:dmyF(G.due), copies:G.copies, available:G.available, out:G.out, lib:G.lib }; }) });
+    }, server);
   }
   $('qBtn').onclick=search; $('q').addEventListener('keydown',function(e){ if(e.key==='Enter') search(); });
   document.addEventListener('click',function(e){
@@ -294,6 +312,243 @@ footer a{color:var(--c1)}
 })();
 </script>
 <!-- ===== end Phase D ===== -->
+
+<script>
+// ===== Fast book search (6 Dec 2026): the book list is kept in this phone / PC, searches are instant =====
+(function () {
+  if (window.FBW) return;
+  var ADMIN = 'https://script.google.com/macros/s/AKfycbwEMCy15KFV5YvYZMklzSsqDIaEd3cEzcj7TctJtLPkoXYzIp2_ywisicr6Yf71PTbM/exec', DB = 'fbw_books', ST = 'ix';
+  var D = null, made = '', waiting = [], busy = null;
+  var TXT = { a: 'On the shelf', o: 'Issued', l: 'Read in the library', n: 'Not for loan (read in the library)', s: 'Staff only', m: 'Missing', g: 'Not available' };
+  var KIND = { a: 'avail', o: 'out', l: 'lib', n: 'lib', s: 'staff', m: 'gone', g: 'gone' };
+  var can = !!(window.indexedDB && window.DecompressionStream && window.Promise && window.fetch);
+  function idb(mode, val) {
+    return new Promise(function (ok) {
+      try {
+        var r = indexedDB.open(DB, 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore(ST); };
+        r.onerror = function () { ok(null); };
+        r.onsuccess = function () {
+          try {
+            var db = r.result, tx = db.transaction(ST, mode), s = tx.objectStore(ST);
+            if (mode === 'readonly') { var g = s.get('ix'); g.onsuccess = function () { ok(g.result || null); }; g.onerror = function () { ok(null); }; }
+            else { s.put(val, 'ix'); tx.oncomplete = function () { ok(true); }; tx.onerror = function () { ok(null); }; }
+          } catch (e) { ok(null); }
+        };
+      } catch (e) { ok(null); }
+    });
+  }
+  function gunzip(b64) {
+    var bin = atob(b64), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  function key(v) { return String(v == null ? '' : v).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^([A-Z]+)0+(?=\d)/, '$1'); }
+  function cmpN(x, y) { return String(x).localeCompare(String(y), undefined, { numeric: true }); }
+  // ---- make the in-memory list from the downloaded one
+  function use(J) {
+    var acc = {}, G = J.g.map(function (a, i) {
+      var o = { i: i, bn: a[0], t: a[1], sub: a[2], a: a[3], pub: a[4], yr: a[5], ed: a[6], isbn: a[7], lang: a[8], call: a[9], cc: a[10], subj: a[11],
+        course: a[12], sem: a[13], paper: a[14], elink: a[15], ddc: a[16], xt: a[18] || '', cp: [] };
+      String(a[17] || '').split('~').forEach(function (s) {
+        if (!s) return;
+        var p = s.split('|'), c = { acc: p[0] || '', k: p[1] || 'g', due: p[2] || '', rack: p[3] || '', shelf: p[4] || '' };
+        o.cp.push(c); acc[key(c.acc)] = i;
+      });
+      o.accs = o.cp.map(function (c) { return c.acc; }).join(' ');
+      o.h = (o.t + ' ' + o.sub + ' ' + o.a + ' ' + o.xt + ' ' + o.pub + ' ' + o.subj + ' ' + o.call + ' ' + o.accs + ' ' + o.course + ' ' + o.paper).toLowerCase();
+      o.ta = (o.t + ' ' + o.a + ' ' + o.xt).toLowerCase();
+      return o;
+    });
+    D = { g: G, acc: acc }; made = J.made;
+    var w = waiting; waiting = []; w.forEach(function (f) { f(); });
+  }
+  function fetchNew() {
+    return fetch(ADMIN, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: 'fbsPublic', args: [{ action: 'ix', have: made }] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j || !j.ok) throw new Error((j && j.error) || 'Server error');
+        var R = j.result; if (R.same) return;
+        return gunzip(R.gz).then(function (t) { var J = JSON.parse(t); use(J); idb('readwrite', { made: J.made, text: t }); });
+      });
+  }
+  function start() {
+    if (!can || busy) return busy;
+    busy = idb('readonly').then(function (x) {
+      if (x && x.text) { try { use(JSON.parse(x.text)); } catch (e) {} }
+      return fetchNew();
+    }).catch(function (e) { try { console.log('fast search: ' + e.message); } catch (x) {} });
+    return busy;
+  }
+  // ---- one title, the same shape as the server answer
+  function group(o, full) {
+    var G = { bookNo: o.bn, id: o.cp.length ? o.cp[0].acc : '', title: o.t, subtitle: o.sub, author: o.a, publisher: o.pub, year: o.yr, edition: o.ed, isbn: o.isbn,
+      lang: o.lang, call: o.call, ddc: o.ddc, cc: o.cc, subject: o.subj, course: o.course, sem: o.sem, paper: o.paper, elink: o.elink,
+      copies: o.cp.length, available: 0, out: 0, lib: 0, gone: 0, where: '', due: '', reserveAcc: '' };
+    var places = {}, dues = [], firstOut = '';
+    o.cp.forEach(function (c) {
+      var k = KIND[c.k] || 'gone';
+      if (k === 'avail') G.available++; else if (k === 'out') G.out++; else if (k === 'lib') G.lib++; else G.gone++;
+      if ((k === 'avail' || k === 'lib') && c.rack) { var p = c.rack + (c.shelf ? ' / Shelf ' + c.shelf : ''); places[p] = (places[p] || 0) + 1; }
+      if (k === 'out') { if (c.due) dues.push(c.due); if (!firstOut) firstOut = c.acc; }
+    });
+    var best = Object.keys(places).sort(function (x, y) { return places[y] - places[x]; })[0];
+    if (!best) { var any = o.cp.filter(function (c) { return c.rack; })[0]; if (any) best = any.rack + (any.shelf ? ' / Shelf ' + any.shelf : ''); }
+    G.where = best || ''; dues.sort(); G.due = dues[0] || '';
+    if (!G.available && G.out) G.reserveAcc = firstOut;
+    if (full) G.list = o.cp.slice().sort(function (x, y) { return cmpN(x.acc, y.acc); }).map(function (c) {
+      return { acc: c.acc, status: TXT[c.k] || TXT.g, k: KIND[c.k] || 'gone', due: c.k === 'o' ? c.due : '', rack: c.rack, shelf: c.shelf, call: o.call };
+    });
+    return G;
+  }
+  function hay(o, f) {
+    switch (f) {
+      case 'title': return (o.t + ' ' + o.sub + ' ' + o.xt.replace(/\|[^~]*/g, '')).toLowerCase();
+      case 'author': return (o.a + ' ' + o.xt.replace(/(^|~)[^|]*\|/g, ' ')).toLowerCase();
+      case 'subject': return (o.subj + ' ' + o.ddc + ' ' + o.cc).toLowerCase();
+      case 'isbn': return o.isbn.toLowerCase();
+      case 'acc': case 'id': return o.accs.toLowerCase();
+      case 'call': case 'genre': return (o.call + ' ' + o.ddc + ' ' + o.cc).toLowerCase();
+      case 'publisher': return o.pub.toLowerCase();
+      case 'location': return o.cp.map(function (c) { return c.rack + ' ' + c.shelf; }).join(' ').toLowerCase();
+      case 'course': return (o.course + ' ' + o.sem + ' ' + o.paper).toLowerCase();
+      default: return o.h;
+    }
+  }
+  function search(req) {
+    var q = String(req.q || '').trim(), field = String(req.field || ''), course = String(req.course || '').toLowerCase(), sem = String(req.sem || '').toLowerCase();
+    if (q.length < 2 && !course) throw new Error('Type at least 2 letters.');
+    var words = q.toLowerCase().split(/\s+/).filter(String), isbn = q.replace(/[^0-9Xx]/g, ''), ak = key(q), hit = [];
+    var byAcc = ak && D.acc[ak] != null ? D.acc[ak] : -1;
+    D.g.forEach(function (o) {
+      if (course && (o.course.toLowerCase() !== course || (sem && o.sem.toLowerCase() !== sem))) return;
+      var s = 0;
+      if (!q) s = 1;
+      else if (o.i === byAcc) s = 9;
+      else if (isbn.length >= 10 && o.isbn.replace(/[^0-9Xx]/g, '').indexOf(isbn) >= 0) s = 8;
+      else {
+        var h = hay(o, field);
+        if (words.every(function (w) { return h.indexOf(w) >= 0; })) s = words.every(function (w) { return o.ta.indexOf(w) >= 0; }) ? (o.ta.indexOf(words[0]) === 0 ? 4 : 3) : 1;
+      }
+      if (s) hit.push({ s: s, G: group(o, false) });
+    });
+    if (req.onShelf) hit = hit.filter(function (x) { return x.G.available > 0; });
+    hit.sort(function (x, y) { return (y.s - x.s) || (y.G.available - x.G.available) || String(x.G.title).localeCompare(String(y.G.title)); });
+    var max = req.max || 60;
+    return { total: hit.length, list: hit.slice(0, max).map(function (x) { return x.G; }), more: hit.length > max, fast: true };
+  }
+  function find(req) {
+    var i = req.bookNo ? -1 : -1;
+    if (req.bookNo) { for (var j = 0; j < D.g.length; j++) if (D.g[j].bn && D.g[j].bn === String(req.bookNo)) { i = j; break; } }
+    if (i < 0 && req.acc && D.acc[key(req.acc)] != null) i = D.acc[key(req.acc)];
+    return i;
+  }
+  function book(req) { var i = find(req); if (i < 0) throw new Error('Book not found.'); return group(D.g[i], true); }
+  function shelf(req) {
+    var rack = String(req.rack || ''), sh = String(req.shelf || '');
+    if (!rack && req.acc) { var i = find({ acc: req.acc }); if (i >= 0) { var c0 = D.g[i].cp.filter(function (c) { return key(c.acc) === key(req.acc); })[0]; if (c0) { rack = c0.rack; sh = c0.shelf; } } }
+    if (!rack) throw new Error('This book has no rack yet. It is filled during stack verification.');
+    var low = rack.toLowerCase(), sl = sh.toLowerCase();
+    function pick(withShelf) {
+      var L = [];
+      D.g.forEach(function (o) {
+        var n = o.cp.filter(function (c) { return c.rack.toLowerCase() === low && (!withShelf || c.shelf.toLowerCase() === sl); }).length;
+        if (n) { var G = group(o, false); G.here = n; L.push(G); }
+      });
+      return L;
+    }
+    var list = pick(!!sl);
+    if (!list.length && sl) { list = pick(false); sh = ''; }
+    list.sort(function (x, y) { return cmpN(x.call, y.call); });
+    return { rack: rack, shelf: sh, total: list.length, list: list.slice(0, 200), more: list.length > 200 };
+  }
+  function map() {
+    var racks = {}, total = 0;
+    D.g.forEach(function (o) {
+      o.cp.forEach(function (c) {
+        total++;
+        if (!c.rack) return;
+        var R = racks[c.rack] || (racks[c.rack] = { rack: c.rack, books: 0, shelves: {}, calls: [], subj: {} });
+        R.books++;
+        if (c.shelf) R.shelves[c.shelf] = (R.shelves[c.shelf] || 0) + 1;
+        if (o.call) R.calls.push(o.call);
+        var s = (o.subj.split(/[;|]/)[0] || '').replace(/[.\s]+$/, '').trim();
+        if (s) R.subj[s] = (R.subj[s] || 0) + 1;
+      });
+    });
+    var list = Object.keys(racks).sort(cmpN).map(function (k) {
+      var R = racks[k]; R.calls.sort(cmpN);
+      return { rack: R.rack, books: R.books, shelves: Object.keys(R.shelves).sort(cmpN).map(function (s) { return { shelf: s, books: R.shelves[s] }; }),
+        from: R.calls[0] || '', to: R.calls[R.calls.length - 1] || '', subjects: Object.keys(R.subj).sort(function (a, b) { return R.subj[b] - R.subj[a]; }).slice(0, 4) };
+    });
+    return { racks: list, total: total, placed: list.reduce(function (s, R) { return s + R.books; }, 0) };
+  }
+  function courses() {
+    var m = {};
+    D.g.forEach(function (o) {
+      if (!o.course) return;
+      var k = o.course + '|' + o.sem, C = m[k] || (m[k] = { course: o.course, sem: o.sem, papers: {}, titles: 0 });
+      C.titles++; if (o.paper) C.papers[o.paper] = 1;
+    });
+    return { list: Object.keys(m).sort(cmpN).map(function (k) { var C = m[k]; return { course: C.course, sem: C.sem, papers: Object.keys(C.papers).sort(), titles: C.titles }; }) };
+  }
+  window.FBW = {
+    ready: function () { return !!D; },
+    made: function () { return made; },
+    start: start,
+    // wait up to ms for the list (first visit); resolves true when ready
+    wait: function (ms) {
+      if (D) return Promise.resolve(true);
+      if (!can) return Promise.resolve(false);
+      start();
+      return new Promise(function (ok) { var t = setTimeout(function () { ok(!!D); }, ms || 0); waiting.push(function () { clearTimeout(t); ok(true); }); });
+    },
+    // run one website request locally; returns undefined when it cannot
+    run: function (req) {
+      if (!D) return undefined;
+      var a = String(req.action || 'search');
+      if (a === 'search') return search(req);
+      if (a === 'book') return book(req);
+      if (a === 'shelf') return shelf(req);
+      if (a === 'map') return map();
+      if (a === 'courses') return courses();
+      return undefined;
+    }
+  };
+  if (can) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start(); }
+})();
+</script>
+<!-- ===== Phase F, 6 Dec 2026: self issue PIN in My Account ===== -->
+<div class="card" id="selfpin" style="display:none;margin-top:14px">
+  <h2>Self issue PIN / &#x0CB8;&#x0CCD;&#x0CB5;&#x0CAF;&#x0C82; &#x0C87;&#x0CB6;&#x0CCD;&#x0CAF;&#x0CC2; PIN</h2>
+  <p class="a">With this secret PIN you can issue and return books yourself at the library's self issue PC: scan your ID card, type the PIN, scan the book. Do not tell anyone your PIN.<br>&#x0CA8;&#x0CBF;&#x0CAE;&#x0CCD;&#x0CAE; PIN &#x0C85;&#x0CA8;&#x0CCD;&#x0CA8;&#x0CC1; &#x0CAF;&#x0CBE;&#x0CB0;&#x0CBF;&#x0C97;&#x0CC2; &#x0CB9;&#x0CC7;&#x0CB3;&#x0CAC;&#x0CC7;&#x0CA1;&#x0CBF;.</p>
+  <div class="row"><input id="sp1" type="password" inputmode="numeric" maxlength="6" placeholder="New PIN (4-6 numbers)" autocomplete="new-password"></div>
+  <div class="row" style="margin-top:8px"><input id="sp2" type="password" inputmode="numeric" maxlength="6" placeholder="PIN again" autocomplete="new-password"><button class="b" id="spBtn">Save PIN</button></div>
+  <div class="msg" id="spMsg"></div>
+</div>
+<script>
+(function () {
+  var KEY = 'myLibTok_sdmpu', card = document.getElementById('selfpin'), acct = document.getElementById('acct');
+  if (!card || !acct) return;
+  acct.parentNode.insertBefore(card, acct.nextSibling);
+  function tok() { try { var t = JSON.parse(localStorage.getItem(KEY) || 'null'); return t && t.exp > Date.now() ? t.tok : null; } catch (e) { return null; } }
+  function sync() { card.style.display = (acct.style.display !== 'none' && tok()) ? 'block' : 'none'; }
+  new MutationObserver(sync).observe(acct, { attributes: true, attributeFilter: ['style'] }); sync();
+  function m(t, c) { var e = document.getElementById('spMsg'); e.className = 'msg ' + (c || ''); e.textContent = t || ''; }
+  document.getElementById('spBtn').onclick = function () {
+    var a = document.getElementById('sp1').value.trim(), b = document.getElementById('sp2').value.trim(), t = tok();
+    if (!t) { m('Please log in again.', 'bad'); return; }
+    if (!/^\d{4,6}$/.test(a)) { m('The PIN must be 4 to 6 numbers.', 'bad'); return; }
+    if (a !== b) { m('The two PINs are not the same.', 'bad'); return; }
+    m('Saving ...'); this.disabled = true; var btn = this;
+    google.script.run.withSuccessHandler(function () { btn.disabled = false; document.getElementById('sp1').value = document.getElementById('sp2').value = ''; m('PIN saved. You can now use the self issue PC in the library.', 'ok'); })
+      .withFailureHandler(function (e) { btn.disabled = false; var s = (e && e.message) || String(e); m(/Not allowed|not found/.test(s) ? 'Self issue is not switched on yet. Please ask the library.' : s, 'bad'); })
+      .mpSetSelfPin(t, a, b);
+  };
+})();
+</script>
+<!-- ===== end Phase F ===== -->
 
 </body>
 </html>
