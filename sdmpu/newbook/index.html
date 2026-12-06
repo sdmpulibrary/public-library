@@ -121,7 +121,7 @@ table.bt img{width:42px;border-radius:4px}
 #moreTabs{display:none}
 @media (max-width:600px){.row>*{min-width:100%}}
 </style>
-<header><h1>New Book Desk</h1><small>&#x0CB9;&#x0CCA;&#x0CB8; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95; &#x0CA8;&#x0CCB;&#x0C82;&#x0CA6;&#x0CA3;&#x0CBF; &middot; S.D.M. P.U. College, Honavar &middot; version 5-Dec (Shelf tools)</small></header>
+<header><h1>New Book Desk</h1><small>&#x0CB9;&#x0CCA;&#x0CB8; &#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95; &#x0CA8;&#x0CCB;&#x0C82;&#x0CA6;&#x0CA3;&#x0CBF; &middot; S.D.M. P.U. College, Honavar &middot; version 6-Dec (Koha + Self issue + Spine)</small></header>
 <div class="trial" id="bar">
   <div class="row" style="align-items:flex-end">
     <div style="max-width:170px"><label>Desk PIN</label><input id="pin" type="password" autocomplete="off" placeholder="PIN"></div>
@@ -2421,5 +2421,456 @@ tab = function (n) {
 })();
 </script>
 <!-- ===== end Shelf tools ===== -->
+
+<!-- ===== Issue / return upload from Koha or another program, 5 Dec 2026 (v2 6 Dec: Koha file as it is) ===== -->
+<script>
+(function () {
+  function $i(id) { return document.getElementById(id); }
+  function e(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function by() { try { return $i('enteredBy').value.trim(); } catch (x) { return ''; } }
+  function call(req) {
+    if (!PIN) return Promise.reject(new Error('Type the PIN and press Connect at the top first.'));
+    req.pin = PIN;
+    return fetch(API, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: 'fbApi', args: [req] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.ok) return j.result; throw new Error((j && j.error) || 'Server error'); })
+      .catch(function (x) { throw new Error(/Not allowed: fbApi|Unknown action/.test(x.message) ? 'FinalBooksCirc.gs is not in the admin project yet, or the New version was not deployed.' : x.message); });
+  }
+  function xlsx() {
+    if (window.XLSX) return Promise.resolve();
+    return new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = function () { bad(new Error('Could not load the Excel reader (internet?).')); }; document.head.appendChild(s); });
+  }
+  var HEADS = ['Issue ID', 'Member ID', 'Book ID', 'Member Name', 'Book Title', 'Issue Date', 'Due Date', 'Return Date', 'Status', 'Fine', 'Renew Count'];
+  // find the heading row by itself (Koha puts report title lines above it) and make {heading: value} rows
+  var KNOWN = /card|barcode|member|borrower|patron|book ?id|acc|issue|due|return|check ?(out|in)|title|type|date|surname|renew|fine|status/i;
+  function cellTxt(v) {
+    if (v instanceof Date) { var d = new Date(v.getTime() + 12 * 3600000); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+    return String(v == null ? '' : v).trim();
+  }
+  function objs(aoa) {
+    aoa = aoa.map(function (r) { return (r || []).map(cellTxt); });
+    var hr = -1;
+    for (var i = 0; i < Math.min(aoa.length, 30) && hr < 0; i++) {
+      var hits = aoa[i].filter(function (c) { return c && c.length < 60 && KNOWN.test(c); }).length;
+      if (hits >= 2) hr = i;
+    }
+    if (hr < 0) return null;
+    var h = aoa[hr];
+    return aoa.slice(hr + 1).map(function (r) { var o = {}; h.forEach(function (k, j) { if (k) o[k] = r[j] == null ? '' : r[j]; }); return o; });
+  }
+  function splitText(t) {   // CSV / TSV / ; with quotes
+    t = t.replace(/^﻿/, '').replace(/\r/g, '');
+    var first = t.split('\n').slice(0, 10).join('\n'), cnt = function (c) { return first.split(c).length; };
+    var sep = cnt('\t') > 3 ? '\t' : (cnt(';') > cnt(',') ? ';' : ',');
+    var rows = [], row = [], cur = '', q = false;
+    for (var i = 0; i < t.length; i++) {
+      var ch = t[i];
+      if (q) { if (ch === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"' && cur === '') q = true;
+      else if (ch === sep) { row.push(cur); cur = ''; }
+      else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+      else cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (c) { return String(c).trim(); }); });
+  }
+  var after = $i('t12') || $i('t11') || $i('t9') || $i('t0'); if (!after || $i('t13')) return;
+  var b = document.createElement('button'); b.id = 't13'; b.className = 'y'; b.innerHTML = '&#8644; Koha issue / return'; b.onclick = function () { tab(13); };
+  after.parentNode.insertBefore(b, after.nextSibling);
+  var p = document.createElement('div'); p.id = 'p13'; p.className = 'box'; p.style.display = 'none';
+  var ref = $i('p12') || $i('p11') || $i('p9') || $i('p8'); ref.parentNode.insertBefore(p, ref.nextSibling);
+  p.innerHTML =
+    '<h2>Issue / return upload / &#x0C87;&#x0CB6;&#x0CCD;&#x0CAF;&#x0CC2; &#x0CB0;&#x0CBF;&#x0C9F;&#x0CB0;&#x0CCD;&#x0CA8;&#x0CCD; &#x0C85;&#x0CAA;&#x0CCD;&#x200C;&#x0CB2;&#x0CCB;&#x0CA1;&#x0CCD;</h2>' +
+    '<p class="lead"><b>Koha:</b> choose the issue / return file <b>exactly as you downloaded it from Koha</b> (Excel, CSV or ODS). No need to change anything: the heading row and the Koha columns are found by themselves. Then press <b>Check</b> and <b>Save</b>. Books issued in this app and books from Koha stay together in the Book Issue tab, never twice.<br>' +
+    '&#x0C95;&#x0CCB;&#x0CB9;&#x0CBE;&#x0CA6;&#x0CBF;&#x0C82;&#x0CA6; &#x0CA1;&#x0CCC;&#x0CA8;&#x0CCD;&#x200C;&#x0CB2;&#x0CCB;&#x0CA1;&#x0CCD; &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;&#x0CA6; &#x0CAB;&#x0CC8;&#x0CB2;&#x0CCD; &#x0C85;&#x0CA8;&#x0CCD;&#x0CA8;&#x0CC1; &#x0CAC;&#x0CA6;&#x0CB2;&#x0CBE;&#x0CAF;&#x0CBF;&#x0CB8;&#x0CA6;&#x0CC6; &#x0C86;&#x0CAF;&#x0CCD;&#x0C95;&#x0CC6; &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;, Check, &#x0CA8;&#x0C82;&#x0CA4;&#x0CB0; Save.<br>' +
+    'You can also paste a list copied from Excel (with its heading row).<br>' +
+    'Headings as in the <b>Book Issue</b> tab, in any order: <i>' + HEADS.join(', ') + '</i>. <b>Member ID, Book ID and Issue Date</b> must be there. A Return Date (or Status Returned) means the book came back.<br>' +
+    'The same loan (Book ID + Member ID + Issue Date) is never added twice, so you can upload an overlapping week again. No e-mails are sent.<br>' +
+    '&#x0CAC;&#x0CC7;&#x0CB0;&#x0CC6; &#x0CAA;&#x0CCD;&#x0CB0;&#x0CCB;&#x0C97;&#x0CCD;&#x0CB0;&#x0CBE;&#x0CAE;&#x0CCD;&#x200C;&#x0CA8;&#x0C87;&#x0CB6;&#x0CCD;&#x0CAF;&#x0CC2;/&#x0CB0;&#x0CBF;&#x0C9F;&#x0CB0;&#x0CCD;&#x0CA8;&#x0CCD; &#x0CAA;&#x0C9F;&#x0CCD;&#x0C9F;&#x0CBF;&#x0CAF;&#x0CA8;&#x0CCD;&#x0CA8;&#x0CC1; &#x0CB6;&#x0CC0;&#x0CB0;&#x0CCD;&#x0CB7;&#x0CBF;&#x0C95;&#x0CC6; &#x0CB8;&#x0CB9;&#x0CBF;&#x0CA4; paste &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;, Check, &#x0CA8;&#x0C82;&#x0CA4;&#x0CB0; Save.</p>' +
+    '<p><button class="s" id="fbc_tpl">Download empty Excel with these headings</button></p>' +
+    '<label>Paste here (from Excel, with the heading row)</label><textarea id="fbc_paste" rows="7" placeholder="Member ID&#9;Book ID&#9;Issue Date&#9;Due Date&#9;Return Date"></textarea>' +
+    '<div class="fbv-row"><div><label>or choose the Excel / CSV file</label><input type="file" id="fbc_file" accept=".xlsx,.xls,.csv,.ods,.txt,.tsv"></div></div>' +
+    '<p><button id="fbc_check">Check</button> <button class="g" id="fbc_save" disabled>Save</button> <span id="fbc_prog"></span></p>' +
+    '<div id="fbc_msg"></div><div id="fbc_out"></div>';
+
+  var oTab = tab;
+  tab = function (n) {
+    var on = n === 13; $i('p13').style.display = on ? 'block' : 'none'; $i('t13').className = on ? 'y on' : 'y';
+    if (!on) return oTab(n);
+    for (var i = 0; i <= 12; i++) { var pp = $i('p' + i), tt = $i('t' + i); if (pp) pp.style.display = 'none'; if (tt) tt.className = tt.className.indexOf('y') >= 0 ? 'y' : ''; }
+    window.scrollTo(0, 0);
+  };
+  function msg(h, c) { $i('fbc_msg').innerHTML = h ? '<div class="msg ' + (c || 'i') + '">' + h + '</div>' : ''; }
+  var FILE = null, CHECK = null, ROWS = null;
+  $i('fbc_tpl').onclick = function () {
+    xlsx().then(function () { var wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([HEADS]); ws['!cols'] = HEADS.map(function () { return { wch: 14 }; }); XLSX.utils.book_append_sheet(wb, ws, 'Issue return'); XLSX.writeFile(wb, 'Issue_return_upload.xlsx'); })
+      .catch(function (x) { msg(e(x.message), 'er'); });
+  };
+  $i('fbc_file').onchange = function () {
+    var f = this.files[0]; FILE = null; if (!f) return;
+    msg('Reading the file ...');
+    var done = function (aoa) {
+      FILE = objs(aoa);
+      $i('fbc_paste').value = '';
+      if (!FILE) { msg('Could not find the heading row in this file (Card number, Barcode, Issue date ...).', 'er'); return; }
+      msg(FILE.length + ' row(s) read from the file. Press <b>Check</b>.', 'ok');
+    };
+    if (/\.(csv|txt|tsv)$/i.test(f.name)) {
+      var rt = new FileReader(); rt.onload = function () { try { done(splitText(String(rt.result))); } catch (x) { msg('Could not read the file: ' + e(x.message), 'er'); } }; rt.readAsText(f); return;
+    }
+    xlsx().then(function () {
+      var rd = new FileReader();
+      rd.onload = function () {
+        try {
+          var wb = XLSX.read(new Uint8Array(rd.result), { type: 'array', cellDates: true }), ws = wb.Sheets[wb.SheetNames[0]];
+          done(XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true }));
+        } catch (x) { msg('Could not read the file: ' + e(x.message), 'er'); }
+      };
+      rd.readAsArrayBuffer(f);
+    }).catch(function (x) { msg(e(x.message), 'er'); });
+  };
+  function pasted() {
+    var t = $i('fbc_paste').value; if (!t.trim()) return null;
+    return objs(splitText(t));
+  }
+  function rowsNow() {
+    var r = pasted() || FILE;
+    if (!r || !r.length) return null;
+    return r.map(function (o) { var x = {}; Object.keys(o).forEach(function (k) { if (!/^__EMPTY/.test(k)) x[k.trim()] = String(o[k]).trim(); }); return x; })
+      .filter(function (o) { return Object.keys(o).some(function (k) { return o[k] !== ''; }); });
+  }
+  function chunks(list, n) { var o = []; for (var i = 0; i < list.length; i += n) o.push(list.slice(i, i + n)); return o; }
+  $i('fbc_check').onclick = function () {
+    ROWS = rowsNow(); CHECK = null; $i('fbc_save').disabled = true; $i('fbc_out').innerHTML = '';
+    if (!ROWS) { msg('Paste the list with its heading row, or choose the file.', 'w'); return; }
+    var parts = chunks(ROWS, 500), all = { sum: { add: 0, update: 0, same: 0, error: 0, warn: 0 }, list: [], unknown: [], matched: [] }, k = 0;
+    (function next() {
+      if (k >= parts.length) return show(all);
+      $i('fbc_prog').textContent = 'Checking ' + (k * 500 + 1) + ' - ' + Math.min(ROWS.length, (k + 1) * 500) + ' of ' + ROWS.length + ' ...';
+      call({ action: 'ccheck', rows: parts[k] }).then(function (r) {
+        Object.keys(r.sum).forEach(function (s) { all.sum[s] += r.sum[s]; });
+        r.list.forEach(function (x) { x.n += k * 500; all.list.push(x); });
+        r.unknown.forEach(function (h) { if (all.unknown.indexOf(h) < 0) all.unknown.push(h); });
+        if (!all.matched.length) all.matched = r.matched;
+        k++; next();
+      }).catch(function (x) { $i('fbc_prog').textContent = ''; msg(e(x.message), 'er'); });
+    })();
+  };
+  function show(c) {
+    CHECK = c; $i('fbc_prog').textContent = ''; msg('');
+    var s = c.sum, h = '<div class="msg ' + (s.error ? 'w' : 'ok') + '"><b>' + s.add + '</b> new loan(s) &middot; <b>' + s.update + '</b> return(s) / change(s) of loans already there &middot; ' + s.same + ' already the same &middot; <b style="color:#b3261e">' + s.error + ' error(s)</b> (left out)' + (s.warn ? ' &middot; ' + s.warn + ' with a note' : '') + '</div>';
+    h += '<p style="font-size:13px"><b>Columns used:</b> ' + c.matched.map(function (m) { return e(m[0]) + (m[0] !== m[1] ? ' &rarr; ' + e(m[1]) : ''); }).join(', ') + (c.unknown.length ? ' &middot; <b>not used:</b> ' + e(c.unknown.join(', ')) : '') + '</p>';
+    var rows = c.list.filter(function (x) { return x.kind !== 'same'; }).slice(0, 500);
+    var what = { add: 'NEW loan', update: 'change', error: 'ERROR' };
+    h += '<div style="overflow:auto;max-height:520px"><table class="fbu-t"><tr><th>Row</th><th>Book ID</th><th>Member</th><th>Title</th><th>Issue</th><th>Due</th><th>Returned</th><th>What</th><th>Notes</th></tr>' +
+      rows.map(function (x) {
+        var note = x.errors.concat(x.changes, x.warns).map(e).join('<br>');
+        return '<tr class="' + (x.kind === 'add' ? 'new' : x.kind) + '"><td>' + x.n + '</td><td>' + e(x.acc) + '</td><td>' + e(x.member) + '</td><td>' + e(x.title) + '</td><td>' + e(x.issue) + '</td><td>' + e(x.due) + '</td><td>' + e(x.ret) + '</td><td>' + what[x.kind] + '</td><td>' + note + '</td></tr>';
+      }).join('') + '</table></div>';
+    $i('fbc_out').innerHTML = h;
+    $i('fbc_save').disabled = !(s.add + s.update);
+  }
+  $i('fbc_save').onclick = function () {
+    if (!CHECK) return;
+    var ok = {}; CHECK.list.forEach(function (x) { if (x.kind === 'add' || x.kind === 'update') ok[x.n] = 1; });
+    var rows = ROWS.filter(function (r, i) { return ok[i + 1]; });
+    if (!confirm('Save ' + rows.length + ' loan(s) into the Book Issue tab?')) return;
+    var parts = chunks(rows, 100), k = 0, done = { add: 0, update: 0, closed: 0 };
+    $i('fbc_save').disabled = true; $i('fbc_check').disabled = true;
+    (function next() {
+      if (k >= parts.length) {
+        $i('fbc_prog').textContent = ''; $i('fbc_check').disabled = false; $i('fbc_out').innerHTML = '';
+        msg('&#10003; Saved: ' + done.add + ' new loan(s), ' + done.update + ' return(s) / change(s)' + (done.closed ? ', ' + done.closed + ' older loan(s) closed because the book was issued again' : '') + '. FINAL_BOOKS status is updated; the website shows it within an hour.', 'ok');
+        return;
+      }
+      $i('fbc_prog').textContent = 'Saving ' + (k * 100 + 1) + ' - ' + Math.min(rows.length, (k + 1) * 100) + ' of ' + rows.length + ' ...';
+      call({ action: 'capply', rows: parts[k], by: by() }).then(function (r) {
+        done.add += r.saved.add; done.update += r.saved.update; done.closed += r.saved.closed; k++; next();
+      }).catch(function (x) { $i('fbc_prog').textContent = ''; $i('fbc_check').disabled = false; msg('Stopped at row ' + (k * 100 + 1) + ': ' + e(x.message) + ' (rows before it are saved; press Check again - saved rows show as already the same).', 'er'); });
+    })();
+  };
+})();
+</script>
+<!-- ===== end Issue / return upload ===== -->
+
+<!-- ===== Phase F, 6 Dec 2026: Self issue kiosk (PIN compulsory) + Spine stickers ===== -->
+<style>
+#fbk_over{position:fixed;inset:0;z-index:9999;background:#0f2a5c;color:#fff;display:none;overflow:auto;font-size:18px}
+#fbk_over .kw{max-width:760px;margin:0 auto;padding:22px 18px 80px}
+#fbk_over h1{font-size:28px;margin:6px 0 2px}#fbk_over .kn{opacity:.85;font-size:16px;line-height:1.6}
+#fbk_over .kc{background:#fff;color:#1b2540;border-radius:16px;padding:20px;margin-top:18px;box-shadow:0 6px 24px #0005}
+#fbk_over input{font-size:26px;padding:14px;text-align:center;letter-spacing:2px}
+#fbk_over .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px;max-width:360px;margin-left:auto;margin-right:auto}
+#fbk_over .pad button{font-size:26px;padding:16px 0;background:#e8efff;color:#14306b;border-radius:12px}
+#fbk_over .big{font-size:20px;padding:14px 22px;border-radius:12px}
+#fbk_over .res{border-radius:12px;padding:12px 14px;margin:10px 0;font-size:18px}
+#fbk_over .res.iss{background:#d9f5e3;color:#0e5a26}#fbk_over .res.ret{background:#e8efff;color:#14306b}#fbk_over .res.bad{background:#ffdede;color:#8b1a14}
+#fbk_over .loan{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #e4e8f2;padding:8px 0;font-size:16px}
+#fbk_over .od{color:#b3261e;font-weight:bold}
+#fbk_over .staff{position:fixed;right:10px;bottom:8px;background:transparent;color:#ffffff55;font-size:12px;padding:4px 8px}
+#fbk_over .timer{font-size:14px;opacity:.8;margin-top:10px}
+.spine-prev{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.spine-prev .sl{border:1px dashed #9aa5c0;width:110px;min-height:70px;padding:4px;text-align:center;font-family:Arial,sans-serif;line-height:1.15;background:#fff}
+.spine-prev .lb{font-size:9px}.spine-prev .cl,.spine-prev .cu{font-weight:bold;font-size:14px}.spine-prev .cc{font-size:11px}.spine-prev .ac{font-size:10px}
+.fbk-t{border-collapse:collapse;width:100%;font-size:13px}.fbk-t td,.fbk-t th{border-bottom:1px solid #e4e8f2;padding:4px 6px;text-align:left}
+</style>
+<script>
+(function () {
+  function $i(id) { return document.getElementById(id); }
+  function e(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function by() { try { return $i('enteredBy').value.trim(); } catch (x) { return ''; } }
+  function post(fn, req) {
+    return fetch(API, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: [req] }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j && j.ok) return j.result; throw new Error((j && j.error) || 'Server error'); })
+      .catch(function (x) { if (/Not allowed: (fbkPublic|fbApi)|Unknown action/.test(x.message)) throw new Error('FinalBooksSelf.gs is not in the admin project yet, or the New version was not deployed.'); if (/Failed to fetch|NetworkError|Load failed/.test(x.message)) throw new Error('No internet. Please try again.'); throw x; });
+  }
+  function desk(req) { if (!PIN) return Promise.reject(new Error('Type the PIN and press Connect at the top first.')); req.pin = PIN; return post('fbApi', req); }
+  var KN = {
+    scanId: '&#x0CA8;&#x0CBF;&#x0CAE;&#x0CCD;&#x0CAE; &#x0C90;&#x0CA1;&#x0CBF; &#x0C95;&#x0CBE;&#x0CB0;&#x0CCD;&#x0CA1;&#x0CCD; &#x0CB8;&#x0CCD;&#x0C95;&#x0CCD;&#x0CAF;&#x0CBE;&#x0CA8;&#x0CCD; &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;',
+    pin: '&#x0CA8;&#x0CBF;&#x0CAE;&#x0CCD;&#x0CAE; &#x0CB0;&#x0CB9;&#x0CB8;&#x0CCD;&#x0CAF; PIN &#x0C9F;&#x0CC8;&#x0CAA;&#x0CCD; &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;',
+    book: '&#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95;&#x0CA6; &#x0CAC;&#x0CBE;&#x0CB0;&#x0CCD;&#x200C;&#x0C95;&#x0CCB;&#x0CA1;&#x0CCD; &#x0CB8;&#x0CCD;&#x0C95;&#x0CCD;&#x0CAF;&#x0CBE;&#x0CA8;&#x0CCD; &#x0CAE;&#x0CBE;&#x0CA1;&#x0CBF;',
+    done: '&#x0CAE;&#x0CC1;&#x0C97;&#x0CBF;&#x0CB8;&#x0CBF;'
+  };
+  // ---------------- tabs t14 (kiosk) + t15 (spine)
+  var after = $i('t13') || $i('t12') || $i('t11') || $i('t0'); if (!after || $i('t14')) return;
+  function addTab(n, html) {
+    var b = document.createElement('button'); b.id = 't' + n; b.className = 'y'; b.innerHTML = html; b.onclick = function () { tab(n); };
+    var last = $i('t' + (n - 1)) || after; last.parentNode.insertBefore(b, last.nextSibling);
+    var p = document.createElement('div'); p.id = 'p' + n; p.className = 'box'; p.style.display = 'none';
+    var ref = $i('p' + (n - 1)) || $i('p13') || $i('p12') || $i('p8'); ref.parentNode.insertBefore(p, ref.nextSibling);
+    return p;
+  }
+  var p14 = addTab(14, '&#128273; Self issue kiosk'), p15 = addTab(15, '&#127991; Spine stickers');
+  var oTab = tab;
+  tab = function (n) {
+    [14, 15].forEach(function (k) { $i('p' + k).style.display = n === k ? 'block' : 'none'; $i('t' + k).className = n === k ? 'y on' : 'y'; });
+    if (n !== 14 && n !== 15) return oTab(n);
+    for (var i = 0; i <= 13; i++) { var pp = $i('p' + i), tt = $i('t' + i); if (pp) pp.style.display = 'none'; if (tt) tt.className = tt.className.indexOf('y') >= 0 ? 'y' : ''; }
+    if (n === 14) kInfo();
+    window.scrollTo(0, 0);
+  };
+
+  // ================= Self issue kiosk: staff part
+  p14.innerHTML =
+    '<h2>Self issue / return kiosk / &#x0CB8;&#x0CCD;&#x0CB5;&#x0CAF;&#x0C82; &#x0C87;&#x0CB6;&#x0CCD;&#x0CAF;&#x0CC2; &#x0CB0;&#x0CBF;&#x0C9F;&#x0CB0;&#x0CCD;&#x0CA8;&#x0CCD;</h2>' +
+    '<p class="lead">Students issue and return books by themselves on a library PC. They scan the ID card, type their <b>secret PIN (compulsory)</b>, then scan books: a book they have is <b>returned</b>, any other book is <b>issued</b>. All normal rules stay (book limit, Not for loan, Reference, Staff only, reservations, e-mails).<br>' +
+    'Students make their PIN in <b>My Library &gt; My Account</b> on the website (login by e-mail code). A student without e-mail: set the PIN below, the student types it.</p>' +
+    '<div class="row"><div><button class="g" id="fbk_start">&#9654; Start the kiosk on this PC</button></div></div>' +
+    '<p style="font-size:13px">The kiosk fills the whole screen. To close it, tap the small <b>Staff</b> word at the bottom right and type the desk PIN.</p>' +
+    '<h3>Set or remove a student\'s PIN</h3>' +
+    '<div class="row"><div><label>Lib ID</label><input id="fbk_id" placeholder="Scan ID card"></div><div><label>New PIN (4-6 numbers, the student types)</label><input id="fbk_p1" type="password" inputmode="numeric" maxlength="6"></div><div><label>PIN again</label><input id="fbk_p2" type="password" inputmode="numeric" maxlength="6"></div></div>' +
+    '<p><button id="fbk_set">Save PIN</button> <button class="r" id="fbk_clr">Remove PIN (forgot / locked)</button></p><div id="fbk_msg"></div>' +
+    '<h3>Last kiosk activity</h3><div id="fbk_info" style="overflow:auto;max-height:340px"></div>';
+  function kmsg(h, c) { $i('fbk_msg').innerHTML = h ? '<div class="msg ' + (c || 'i') + '">' + h + '</div>' : ''; }
+  function kInfo() {
+    if (!PIN) { $i('fbk_info').innerHTML = '<p>Connect with the PIN at the top to see it.</p>'; return; }
+    desk({ action: 'kinfo' }).then(function (r) {
+      $i('fbk_info').innerHTML = '<p>' + r.pins + ' student PIN(s) set &middot; ' + r.kiosks + ' kiosk PC(s) opened.</p>' +
+        (r.log.length ? '<table class="fbk-t"><tr><th>Time</th><th>Lib ID</th><th>Name</th><th>Book</th><th>What</th><th>Note</th></tr>' + r.log.map(function (x) { return '<tr><td>' + x.map(e).join('</td><td>') + '</td></tr>'; }).join('') + '</table>' : '<p>Nothing yet.</p>');
+    }).catch(function (x) { $i('fbk_info').innerHTML = '<div class="msg er">' + e(x.message) + '</div>'; });
+  }
+  $i('fbk_set').onclick = function () {
+    kmsg('Saving ...');
+    desk({ action: 'kpin', id: $i('fbk_id').value.trim(), pin1: $i('fbk_p1').value.trim(), pin2: $i('fbk_p2').value.trim(), by: by() })
+      .then(function (r) { kmsg('&#10003; PIN saved for ' + e(r.id) + ' ' + e(r.name) + '.', 'ok'); $i('fbk_p1').value = $i('fbk_p2').value = ''; kInfo(); })
+      .catch(function (x) { kmsg(e(x.message), 'er'); });
+  };
+  $i('fbk_clr').onclick = function () {
+    var id = $i('fbk_id').value.trim(); if (!id) { kmsg('Type the Lib ID.', 'w'); return; }
+    if (!confirm('Remove the PIN of ' + id + '? The student must make a new one.')) return;
+    desk({ action: 'kpin', id: id, clear: true, by: by() }).then(function (r) { kmsg(r.cleared ? '&#10003; PIN removed. The card is unlocked; the student can make a new PIN.' : 'This Lib ID had no PIN.', 'ok'); kInfo(); })
+      .catch(function (x) { kmsg(e(x.message), 'er'); });
+  };
+
+  // ================= the kiosk screen
+  var KEY = 'fbk_kiosk_' + (typeof LIBKEY !== 'undefined' ? LIBKEY : 'x'), KT = null, S = null, idle = null, left = 0;
+  try { KT = localStorage.getItem(KEY); } catch (x) {}
+  var ov = document.createElement('div'); ov.id = 'fbk_over'; document.body.appendChild(ov);
+  ov.innerHTML = '<div class="kw"><h1>&#128218; Self issue / return</h1><div class="kn">' + e(typeof COLLEGE !== 'undefined' ? COLLEGE : '') + ' &middot; &#x0CB8;&#x0CCD;&#x0CB5;&#x0CAF;&#x0C82; &#x0C87;&#x0CB6;&#x0CCD;&#x0CAF;&#x0CC2; / &#x0CB0;&#x0CBF;&#x0C9F;&#x0CB0;&#x0CCD;&#x0CA8;&#x0CCD;</div><div id="fbk_body"></div></div>' +
+    '<button class="staff" id="fbk_staff">Staff</button>';
+  var body = function () { return $i('fbk_body'); };
+  function stopIdle() { if (idle) clearInterval(idle); idle = null; }
+  function startIdle() {
+    stopIdle(); left = 90;
+    idle = setInterval(function () { left--; var t = $i('fbk_left'); if (t) t.textContent = left; if (left <= 0) finish(); }, 1000);
+  }
+  function bump() { left = 90; }
+  function open() { ov.style.display = 'block'; document.body.style.overflow = 'hidden'; stepId(); }
+  function close() { ov.style.display = 'none'; document.body.style.overflow = ''; stopIdle(); }
+  function stepId(note) {
+    S = null; stopIdle();
+    body().innerHTML = '<div class="kc"><h2 style="margin:0 0 6px">1. Scan your ID card</h2><div class="kn" style="color:#3b4a75">' + KN.scanId + '</div>' +
+      '<input id="fbk_card" autocomplete="off" placeholder="Lib ID" style="width:100%;margin-top:14px">' +
+      (note ? '<div class="res ' + (note.c || 'ret') + '">' + note.h + '</div>' : '') + '</div>';
+    var c = $i('fbk_card'); c.focus();
+    c.onkeydown = function (ev) { if (ev.key === 'Enter' && c.value.trim()) stepPin(c.value.trim()); };
+  }
+  function stepPin(id) {
+    body().innerHTML = '<div class="kc"><h2 style="margin:0 0 6px">2. Type your secret PIN</h2><div class="kn" style="color:#3b4a75">' + KN.pin + '</div>' +
+      '<div style="margin-top:8px">Card: <b>' + e(id) + '</b></div>' +
+      '<input id="fbk_pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" style="width:100%;margin-top:10px">' +
+      '<div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, '&#9003;', 0, 'OK'].map(function (k) { return '<button type="button" data-k="' + (k === '&#9003;' ? 'del' : k) + '">' + k + '</button>'; }).join('') + '</div>' +
+      '<p style="text-align:center;margin-top:14px"><button class="s big" id="fbk_back">Cancel</button></p><div id="fbk_pm"></div></div>';
+    var p = $i('fbk_pin'); p.focus();
+    var go = function () {
+      if (!p.value) return;
+      $i('fbk_pm').innerHTML = '<div class="res ret">Checking ...</div>';
+      post('fbkPublic', { action: 'login', kiosk: KT, id: id, pin: p.value }).then(function (r) { S = r; stepBooks(); })
+        .catch(function (x) {
+          if (x.message === 'KIOSK_LOCKED') { lockedPc(); return; }
+          if (x.message === 'NO_PIN') { stepId({ c: 'bad', h: 'You have no PIN yet. Open <b>My Library &gt; My Account</b> on the library website, log in with the e-mail code and make your PIN. Or ask the library staff.' }); return; }
+          p.value = ''; p.focus(); $i('fbk_pm').innerHTML = '<div class="res bad">' + e(x.message) + '</div>';
+        });
+    };
+    p.onkeydown = function (ev) { if (ev.key === 'Enter') go(); };
+    Array.prototype.forEach.call(body().querySelectorAll('.pad button'), function (b) {
+      b.onclick = function () { var k = b.getAttribute('data-k'); if (k === 'OK') return go(); if (k === 'del') p.value = p.value.slice(0, -1); else if (p.value.length < 6) p.value += k; p.focus(); };
+    });
+    $i('fbk_back').onclick = function () { stepId(); };
+  }
+  function loansHtml(L) {
+    if (!L || !L.length) return '<p style="color:#5b6787">You have no books now.</p>';
+    return L.map(function (o) { return '<div class="loan"><span><b>' + e(o.acc) + '</b> ' + e(o.title) + '</span><span class="' + (o.overdue ? 'od' : '') + '">' + (o.overdue ? 'LATE, ' : '') + 'due ' + e(o.due) + '</span></div>'; }).join('');
+  }
+  function stepBooks() {
+    body().innerHTML = '<div class="kc"><h2 style="margin:0">Hello ' + e(S.name) + '</h2><div style="color:#5b6787">' + e(S.id) + (S.limit ? ' &middot; you may keep ' + e(S.limit) + ' book(s)' : '') + '</div>' +
+      '<h2 style="margin:16px 0 4px">3. Scan the book barcode</h2><div class="kn" style="color:#3b4a75">' + KN.book + '<br>A book you have is RETURNED, any other book is ISSUED to you.</div>' +
+      '<input id="fbk_book" autocomplete="off" placeholder="Acc No" style="width:100%;margin-top:12px"><div id="fbk_res"></div>' +
+      '<h3 style="margin:16px 0 4px">Your books now</h3><div id="fbk_loans">' + loansHtml(S.loans) + '</div>' +
+      '<p style="text-align:center;margin-top:16px"><button class="g big" id="fbk_done">&#10003; Finish / ' + KN.done + '</button></p>' +
+      '<div class="timer" style="color:#5b6787;text-align:center">Closes by itself in <span id="fbk_left">90</span> s</div></div>';
+    startIdle();
+    var b = $i('fbk_book'); b.focus();
+    var busy = false;
+    b.onkeydown = function (ev) {
+      if (ev.key !== 'Enter' || !b.value.trim() || busy) return;
+      bump(); busy = true; var code = b.value.trim(); b.value = '';
+      var box = $i('fbk_res'); box.insertAdjacentHTML('afterbegin', '<div class="res ret" id="fbk_wait">' + e(code) + ': please wait ...</div>');
+      post('fbkPublic', { action: 'scan', kiosk: KT, s: S.s, book: code }).then(function (r) {
+        var w = $i('fbk_wait'); if (w) w.remove();
+        var h = r.kind === 'issue'
+          ? '<div class="res iss">&#10003; <b>ISSUED</b>: ' + e(r.acc) + ' ' + e(r.title) + '<br>Return by <b>' + e(r.due) + '</b></div>'
+          : '<div class="res ret">&#8617; <b>RETURNED</b>: ' + e(r.acc) + ' ' + e(r.title) + (r.fine ? '<br><b>Late ' + r.late + ' day(s): fine Rs ' + r.fine + '. Please pay at the desk.</b>' : '') + (r.hold ? '<br>' + e(r.hold) : '') + '<br>Please put the book in the return box.</div>';
+        box.insertAdjacentHTML('afterbegin', h);
+        $i('fbk_loans').innerHTML = loansHtml(r.loans);
+      }).catch(function (x) {
+        var w = $i('fbk_wait'); if (w) w.remove();
+        if (x.message === 'SESSION_OVER') { stepId({ c: 'bad', h: 'Time over. Please scan your ID card again.' }); return; }
+        if (x.message === 'KIOSK_LOCKED') { lockedPc(); return; }
+        box.insertAdjacentHTML('afterbegin', '<div class="res bad">&#10007; ' + e(code) + ': ' + e(x.message) + '</div>');
+      }).then(function () { busy = false; var bb = $i('fbk_book'); if (bb) bb.focus(); });
+    };
+    $i('fbk_done').onclick = finish;
+  }
+  function finish() {
+    stopIdle();
+    if (S) post('fbkPublic', { action: 'done', kiosk: KT, s: S.s }).catch(function () {});
+    stepId({ c: 'iss', h: 'Thank you! / &#x0CA7;&#x0CA8;&#x0CCD;&#x0CAF;&#x0CB5;&#x0CBE;&#x0CA6;&#x0C97;&#x0CB3;&#x0CC1;. Next student, please scan the ID card.' });
+  }
+  function lockedPc() {
+    try { localStorage.removeItem(KEY); } catch (x) {} KT = null;
+    body().innerHTML = '<div class="kc"><h2>This PC is not opened for self issue.</h2><p>Library staff: tap <b>Staff</b> (bottom right) and type the desk PIN.</p></div>';
+  }
+  $i('fbk_staff').onclick = function () {
+    stopIdle();
+    body().innerHTML = '<div class="kc"><h2>Staff</h2><label>Desk PIN</label><input id="fbk_sp" type="password" style="width:100%">' +
+      '<p><button class="r big" id="fbk_off">Close the kiosk</button> <button class="g big" id="fbk_re">Open the kiosk again</button> <button class="s big" id="fbk_cn">Back</button></p><div id="fbk_sm"></div></div>';
+    $i('fbk_sp').focus();
+    var chk = function (then) {
+      var sp = $i('fbk_sp').value.trim(); if (!sp) return;
+      post('fbkPublic', { action: 'staffok', staffPin: sp }).then(function () { then(sp); }).catch(function (x) { $i('fbk_sm').innerHTML = '<div class="res bad">' + e(x.message) + '</div>'; });
+    };
+    $i('fbk_off').onclick = function () { chk(function () { try { localStorage.removeItem(KEY); } catch (x) {} KT = null; close(); }); };
+    $i('fbk_re').onclick = function () { chk(function (sp) { unlock(sp).then(function () { stepId(); }); }); };
+    $i('fbk_cn').onclick = function () { if (KT) stepId(); else lockedPc(); };
+  };
+  function unlock(sp) {
+    return post('fbkPublic', { action: 'unlock', staffPin: sp, by: by() }).then(function (r) { KT = r.kiosk; try { localStorage.setItem(KEY, KT); } catch (x) {} });
+  }
+  $i('fbk_start').onclick = function () {
+    if (!PIN) { kmsg('Type the PIN and press Connect at the top first.', 'w'); return; }
+    kmsg('Opening ...');
+    unlock(PIN).then(function () { kmsg(''); open(); }).catch(function (x) { kmsg(e(x.message), 'er'); });
+  };
+  if (KT) open();     // this PC is a kiosk: show it straight away (also after a power cut / reload)
+
+  // ================= Spine stickers
+  var SIZES = {
+    a65: { n: '65 per A4 (38.1 x 21.2 mm)', c: 5, r: 13, w: 38.1, h: 21.2, t: 10.7, l: 4.65, gx: 2.5, gy: 0 },
+    a40: { n: '40 per A4 (48.5 x 25.4 mm)', c: 4, r: 10, w: 48.5, h: 25.4, t: 21.5, l: 8, gx: 0, gy: 0 },
+    a84: { n: '84 per A4 (46 x 11 mm, thin spines)', c: 4, r: 21, w: 46, h: 11.1, t: 15.2, l: 13, gx: 0, gy: 1.4 },
+    a24: { n: '24 per A4 (70 x 37 mm)', c: 3, r: 8, w: 70, h: 37, t: 0, l: 0, gx: 0, gy: 0 },
+    own: { n: 'My own size (type below)', c: 5, r: 13, w: 38, h: 21, t: 10, l: 5, gx: 2, gy: 0 }
+  };
+  p15.innerHTML =
+    '<h2>Spine stickers / &#x0CB8;&#x0CCD;&#x0CAA;&#x0CC8;&#x0CA8;&#x0CCD; &#x0CB8;&#x0CCD;&#x0C9F;&#x0CBF;&#x0C95;&#x0CCD;&#x0C95;&#x0CB0;&#x0CCD;</h2>' +
+    '<p class="lead">Call number stickers for the back (spine) of the book, from FINAL_BOOKS: class number on top, 3 letters of the author below (as in the Full call number). Print on an A4 sticker sheet.</p>' +
+    '<div class="row"><div><label>Which books</label><select id="fbs_mode"><option value="list">Acc Nos I type / scan</option><option value="range">Acc No range (G-100 to G-200)</option><option value="since">Books added since a date</option><option value="tab">A whole register tab</option></select></div>' +
+    '<div id="fbs_m_list"><label>Acc Nos (one per line, or scan)</label><textarea id="fbs_list" rows="4" placeholder="G-54001&#10;G-54002"></textarea></div>' +
+    '<div id="fbs_m_range" style="display:none"><label>Letter, from, to</label><div class="row"><input id="fbs_pre" placeholder="G" style="max-width:80px"><input id="fbs_from" placeholder="100" inputmode="numeric"><input id="fbs_to" placeholder="200" inputmode="numeric"></div></div>' +
+    '<div id="fbs_m_since" style="display:none"><label>Added on or after</label><input id="fbs_since" type="date"></div>' +
+    '<div id="fbs_m_tab" style="display:none"><label>Register tab name</label><input id="fbs_tab" placeholder="General"></div></div>' +
+    '<div class="row"><div><label>Sticker sheet</label><select id="fbs_size">' + Object.keys(SIZES).map(function (k) { return '<option value="' + k + '">' + SIZES[k].n + '</option>'; }).join('') + '</select></div>' +
+    '<div><label>Start at sticker No (skip used ones)</label><input id="fbs_skip" type="number" value="1" min="1"></div>' +
+    '<div><label>On the sticker</label><select id="fbs_what"><option value="call">Call number + Acc No</option><option value="callcc">Call number + CC + Acc No</option><option value="callonly">Call number only</option><option value="bar">Call number + Acc No barcode</option></select></div>' +
+    '<div><label>Library line on top</label><input id="fbs_lib" value="' + (/P\.?U/i.test(typeof COLLEGE !== 'undefined' ? COLLEGE : '') ? 'SDM PU' : 'SDM') + '"></div></div>' +
+    '<div id="fbs_own" class="row" style="display:none"><div><label>Columns</label><input id="fbs_c" type="number" value="5"></div><div><label>Rows</label><input id="fbs_r" type="number" value="13"></div><div><label>Sticker width mm</label><input id="fbs_w" type="number" step="0.1" value="38"></div><div><label>Height mm</label><input id="fbs_h" type="number" step="0.1" value="21"></div><div><label>Top margin mm</label><input id="fbs_t" type="number" step="0.1" value="10"></div><div><label>Left margin mm</label><input id="fbs_l" type="number" step="0.1" value="5"></div><div><label>Gap across mm</label><input id="fbs_gx" type="number" step="0.1" value="2"></div><div><label>Gap down mm</label><input id="fbs_gy" type="number" step="0.1" value="0"></div></div>' +
+    '<p><button id="fbs_get">Make stickers</button> <button class="g" id="fbs_print" disabled>&#128424; Print</button> <span id="fbs_prog"></span></p><div id="fbs_msg"></div><div class="spine-prev" id="fbs_prev"></div>';
+  var LAB = [];
+  $i('fbs_mode').onchange = function () { ['list', 'range', 'since', 'tab'].forEach(function (m) { $i('fbs_m_' + m).style.display = $i('fbs_mode').value === m ? '' : 'none'; }); };
+  $i('fbs_size').onchange = function () { $i('fbs_own').style.display = $i('fbs_size').value === 'own' ? '' : 'none'; };
+  function smsg(h, c) { $i('fbs_msg').innerHTML = h ? '<div class="msg ' + (c || 'i') + '">' + h + '</div>' : ''; }
+  function label(x, what, lib) {
+    var cls = e(x.cls).replace(/^(\d{3})\.(\d{4,})$/, function (m, a, b) { return a + '.' + b.replace(/(\d{3})(?=\d)/g, '$1&#8203;'); });
+    var h = '<div class="lb">' + e(lib) + '</div><div class="cl">' + cls + '</div><div class="cu">' + e(x.cut) + '</div>';
+    if (what === 'callcc' && x.cc) h += '<div class="cc">' + e(x.cc) + '</div>';
+    if (what === 'call' || what === 'callcc') h += '<div class="ac">' + e(x.acc) + '</div>';
+    if (what === 'bar') h += '<svg class="bc" data-v="' + e(x.acc) + '"></svg>';
+    return h;
+  }
+  $i('fbs_get').onclick = function () {
+    var m = $i('fbs_mode').value, req = { action: 'spine', mode: m };
+    if (m === 'list') req.list = $i('fbs_list').value.split(/[\n,;]+/).map(function (s) { return s.trim(); }).filter(String);
+    if (m === 'range') { req.prefix = $i('fbs_pre').value.trim(); req.from = $i('fbs_from').value; req.to = $i('fbs_to').value; }
+    if (m === 'since') req.since = $i('fbs_since').value;
+    if (m === 'tab') req.tab = $i('fbs_tab').value.trim();
+    smsg('Making the stickers ...'); $i('fbs_print').disabled = true; $i('fbs_prev').innerHTML = '';
+    desk(req).then(function (r) {
+      LAB = r.list;
+      var miss = r.missingCount ? ' &middot; <b>not found:</b> ' + e(r.missing.join(', ')) + (r.missingCount > r.missing.length ? ' ...' : '') : '';
+      var empty = LAB.filter(function (x) { return !x.cls; }).length;
+      smsg('<b>' + LAB.length + '</b> sticker(s) ready' + (empty ? ' &middot; ' + empty + ' without a call number (fix them in One Book)' : '') + miss + '. Check the first ones below, then press <b>Print</b>.', LAB.length ? 'ok' : 'w');
+      var what = $i('fbs_what').value, lib = $i('fbs_lib').value;
+      $i('fbs_prev').innerHTML = LAB.slice(0, 24).map(function (x) { return '<div class="sl" style="' + (x.cls ? '' : 'border-color:#b3261e') + '">' + label(x, what === 'bar' ? 'call' : what, lib) + '</div>'; }).join('');
+      $i('fbs_print').disabled = !LAB.length;
+    }).catch(function (x) { smsg(e(x.message), 'er'); });
+  };
+  $i('fbs_print').onclick = function () {
+    var k = $i('fbs_size').value, S2 = Object.assign({}, SIZES[k]);
+    if (k === 'own') ['c', 'r', 'w', 'h', 't', 'l', 'gx', 'gy'].forEach(function (f) { S2[f] = Number($i('fbs_' + f).value) || 0; });
+    var skip = Math.max(0, (parseInt($i('fbs_skip').value, 10) || 1) - 1), per = S2.c * S2.r, what = $i('fbs_what').value, lib = $i('fbs_lib').value;
+    var cells = []; for (var i = 0; i < skip; i++) cells.push(null); LAB.forEach(function (x) { cells.push(x); });
+    var pages = []; for (var j = 0; j < cells.length; j += per) pages.push(cells.slice(j, j + per));
+    var fs = Math.max(7, Math.min(16, S2.h * 0.55)), small = Math.max(5.5, fs * 0.6);
+    var css = '@page{size:A4;margin:0}body{margin:0;font-family:Arial,Helvetica,sans-serif}.pg{width:210mm;height:297mm;position:relative;page-break-after:always;overflow:hidden}' +
+      '.st{position:absolute;width:' + S2.w + 'mm;height:' + S2.h + 'mm;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.05;overflow:hidden}' +
+      '.lb{font-size:' + small + 'pt}.cl,.cu{font-weight:bold;font-size:' + fs + 'pt}.cc{font-size:' + (small + 1) + 'pt}.ac{font-size:' + small + 'pt}.bc{height:' + Math.max(4, S2.h * 0.28) + 'mm;max-width:95%}';
+    var html = pages.map(function (pg) {
+      return '<div class="pg">' + pg.map(function (x, n) {
+        if (!x) return '';
+        var c = n % S2.c, r = Math.floor(n / S2.c);
+        return '<div class="st" style="left:' + (S2.l + c * (S2.w + S2.gx)).toFixed(2) + 'mm;top:' + (S2.t + r * (S2.h + S2.gy)).toFixed(2) + 'mm">' + label(x, what, lib) + '</div>';
+      }).join('') + '</div>';
+    }).join('');
+    var w = window.open('', '_blank'); if (!w) { smsg('Please allow pop-ups for this page, then press Print again.', 'w'); return; }
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Spine stickers</title><style>' + css + '</style>' +
+      (what === 'bar' ? '<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"><\/script>' : '') + '</head><body>' + html +
+      '<script>window.onload=function(){try{if(window.JsBarcode)document.querySelectorAll(".bc").forEach(function(s){JsBarcode(s,s.getAttribute("data-v"),{format:"CODE128",displayValue:true,fontSize:10,height:22,margin:0,width:1});});}catch(e){}setTimeout(function(){window.print();},400);};<\/script></body></html>');
+    w.document.close();
+  };
+})();
+</script>
+<!-- ===== end Phase F ===== -->
 
 </body></html>
