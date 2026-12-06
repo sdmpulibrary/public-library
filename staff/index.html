@@ -76,6 +76,21 @@
     </div>
   </section>
 
+  <section class="s2" id="bookTools">
+    <h2><span class="dot"></span>Book collection (FINAL_BOOKS) <small>&#x0CAA;&#x0CC1;&#x0CB8;&#x0CCD;&#x0CA4;&#x0C95; &#x0CB8;&#x0C82;&#x0C97;&#x0CCD;&#x0CB0;&#x0CB9;</small></h2>
+    <p class="purpose">New books, one book, self issue kiosk, Koha upload, spine stickers, shelf tools.</p>
+    <div class="grid">
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/" target="_blank" rel="noopener"><span class="ic">&#x1F4D8;</span><span><span class="nm">New Book Desk</span><span class="ds">All book work: add new books, One Book, Views, Bulk upload, Shelf tools.</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/#onebook" target="_blank" rel="noopener"><span class="ic">&#x1F4D6;</span><span><span class="nm">One Book</span><span class="ds">See and correct one book (all Koha fields), copies, history and undo.</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/#kiosk" target="_blank" rel="noopener"><span class="ic">&#x1F511;</span><span><span class="nm">Self Issue Kiosk</span><span class="ds">Students issue / return by themselves with ID card + secret PIN. Set or remove student PINs.</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/#koha" target="_blank" rel="noopener"><span class="ic">&#x21C4;</span><span><span class="nm">Koha Issue / Return Upload</span><span class="ds">Upload the issue / return file from Koha exactly as downloaded.</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/#spine" target="_blank" rel="noopener"><span class="ic">&#x1F3F7;&#xFE0F;</span><span><span class="nm">Spine Stickers</span><span class="ds">Call number stickers for the back of the book (A4 sticker sheets).</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/#shelf" target="_blank" rel="noopener"><span class="ic">&#x1F9ED;</span><span><span class="nm">Shelf Tools</span><span class="ds">Shelf reading, most used, weeding list, buy more copies.</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/newbook/#views" target="_blank" rel="noopener"><span class="ic">&#x1F5C2;&#xFE0F;</span><span><span class="nm">Views &amp; Bulk Upload</span><span class="ds">Choose columns for print / Koha / search; upload many books from Excel.</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/#search" target="_blank" rel="noopener"><span class="ic">&#x1F50E;</span><span><span class="nm">Website Book Search</span><span class="ds">Fast book search for students (public).</span></span></a>
+      <a class="t" href="https://sdmpulibrary.github.io/public-library/sdmpu/my/" target="_blank" rel="noopener"><span class="ic">&#x1F464;</span><span><span class="nm">My Library (student PIN)</span><span class="ds">Students log in, see their books, reserve, and make their self issue PIN.</span></span></a>
+    </div>
+  </section>
   <section class="s2">
     <h2><span class="dot"></span>Office and registers <small>&#x0C95;&#x0C9A;&#x0CC7;&#x0CB0;&#x0CBF; &#x0CAE;&#x0CA4;&#x0CCD;&#x0CA4;&#x0CC1; &#x0CB5;&#x0CB9;&#x0CBF;&#x0C97;&#x0CB3;&#x0CC1;</small></h2>
     <p class="purpose">Members, cards, reports, accounts and other office work.</p>
@@ -141,5 +156,11 @@ if (MODE === 'github') {
   document.getElementById('lo').innerHTML = '<button type="button" onclick="try{localStorage.removeItem(GKEY)}catch(e){};gShow(true)">Lock</button>';
 }
 </script>
+<!-- 6-Dec MY_LINKS: the Book collection tiles come from the MY_LINKS tab (admin); the tiles above stay if it cannot be read -->
+<script>(function(){var ADMIN='https://script.google.com/macros/s/AKfycbwEMCy15KFV5YvYZMklzSsqDIaEd3cEzcj7TctJtLPkoXYzIp2_ywisicr6Yf71PTbM/exec';var g=document.querySelector('#bookTools .grid');if(!g||!window.fetch)return;
+function e(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+fetch(ADMIN,{method:'POST',credentials:'omit',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'fblPublic',args:[{}]})})
+.then(function(r){return r.json();}).then(function(j){var L=j&&j.ok&&j.result&&j.result.links;if(!L||!L.length)return;
+g.innerHTML=L.filter(function(x){return /^https?:\/\//i.test(x.u);}).map(function(x){return '<a class="t" href="'+e(x.u)+'" target="_blank" rel="noopener"><span class="ic">'+e(x.i)+'</span><span><span class="nm">'+e(x.n)+'</span><span class="ds">'+e(x.d)+'</span></span></a>';}).join('');}).catch(function(){});})();</script>
 </body>
 </html>
